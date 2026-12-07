@@ -1,0 +1,40 @@
+# Secrets and local environment configuration
+.env
+.env.*
+!.env.example
+frontend/.env.local
+frontend/.env.*.local
+
+# Python
+.venv/
+venv/
+ENV/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.py[cod]
+
+# Node / Vite
+node_modules/
+frontend/node_modules/
+frontend/dist/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.tsbuildinfo
+
+# ESP32 / Arduino build output
+.pio/
+firmware/**/build/
+firmware/**/.pio/
+*.elf
+*.hex
+*.bin
+
+# OS files
+.DS_Store
+Thumbs.db
