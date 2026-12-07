@@ -9,6 +9,7 @@ frontend/.env.*.local
 .venv/
 venv/
 ENV/
+.venv311/
 __pycache__/
 .pytest_cache/
 .mypy_cache/

@@ -22,6 +22,21 @@ claimed.
 
 ## Run locally
 
+### Start from VS Code
+
+1. Open this repository folder in VS Code.
+2. Select **Terminal → Run Task…** (or open the Command Palette and run
+   **Tasks: Run Task**).
+3. Run **DriveGuard: Install dependencies** once and wait for it to finish.
+4. Run **DriveGuard: Start API** and leave its terminal running.
+5. Run **DriveGuard: Start frontend** and leave its terminal running.
+6. Open `http://localhost:5173`.
+
+The API task uses port `8001` because port `8000` may already be occupied by
+another local project. Stop each task from its terminal with **Ctrl+C**.
+
+### Start from a terminal
+
 1. Copy `.env.example` to `.env` and set `APP_SECRET_KEY` to a random local
    value. The secret is reserved for later authentication work and is not
    currently used by the Phase 1 service.
@@ -29,26 +44,24 @@ claimed.
 3. Install and start the API from the repository root:
 
    ```sh
-   python -m venv .venv
-   . .venv/bin/activate
-   pip install -r backend/requirements.txt
-   uvicorn backend.app.main:app --reload
+   python3.11 -m venv .venv311
+   .venv311/bin/python -m pip install -r backend/requirements.txt
+   .venv311/bin/python -m uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8001
    ```
 
-   The API is at `http://localhost:8000`; its status endpoint is
-   `http://localhost:8000/api/v1/health`. API documentation is available at
-   `http://localhost:8000/docs`.
+   The API is at `http://localhost:8001`; its status endpoint is
+   `http://localhost:8001/api/v1/health`. API documentation is available at
+   `http://localhost:8001/docs`.
 4. In another terminal, start the frontend:
 
    ```sh
    cd frontend
    npm install
-   npm run dev
+   VITE_API_BASE_URL=http://127.0.0.1:8001 npm run dev -- --host 127.0.0.1 --port 5173
    ```
 
-   Open the Vite URL (normally `http://localhost:5173`). The frontend calls
-   the API directly at `http://localhost:8000` by default. To use another API
-   origin, create `frontend/.env.local` and set `VITE_API_BASE_URL`.
+   Open `http://localhost:5173`. The frontend needs the API URL configured as
+   above when the API runs on port `8001`.
 
 The API starts even when MongoDB is unavailable so that liveness can still be
 checked. Its health endpoint returns `503` with a `degraded` status until the

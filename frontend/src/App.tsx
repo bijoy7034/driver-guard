@@ -11,6 +11,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
+import VisionPanel from "./components/VisionPanel";
 import { fetchHealth, type HealthResponse } from "./services/api";
 import "./App.css";
 
@@ -21,6 +22,7 @@ function App() {
   const [connection, setConnection] = useState<ConnectionState>("checking");
   const [lastChecked, setLastChecked] = useState<Date | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [cameraTestOpen, setCameraTestOpen] = useState(false);
 
   async function checkConnection(signal?: AbortSignal) {
     setConnection("checking");
@@ -91,6 +93,10 @@ function App() {
         <div>
           <p className="eyebrow">SYSTEM OVERVIEW</p>
           <h2>Connected services</h2>
+          <p className="section-description">
+            Test the API and database connection. Hardware tests are not
+            available until a device is connected.
+          </p>
           {connectionError && <p className="connection-error">{connectionError}</p>}
         </div>
         <button
@@ -99,7 +105,7 @@ function App() {
           disabled={connection === "checking"}
         >
           <RefreshCw size={15} className={connection === "checking" ? "spin" : ""} />
-          Check again
+          Run connection test
         </button>
       </section>
 
@@ -157,15 +163,25 @@ function App() {
           <div className="card-icon camera-icon"><Camera size={19} /></div>
           <div className="card-title-row">
             <h3>Local vision</h3>
-            <StatusBadge state="planned" />
+            <StatusBadge state="prepared" />
           </div>
-          <p>Camera processing will run locally; no footage is uploaded by default.</p>
+          <p>Test face, eye-closure, and head-tilt detection using your local camera.</p>
           <div className="card-footer">
-            <span>Not yet configured</span>
-            <span>Local-first</span>
+            <span>Frames are not saved</span>
+            <span>Local processing</span>
           </div>
+          <button
+            className="card-action"
+            onClick={() => setCameraTestOpen((open) => !open)}
+          >
+            {cameraTestOpen ? "Close camera test" : "Start camera test"}
+          </button>
         </article>
       </section>
+
+      {cameraTestOpen && (
+        <VisionPanel onClose={() => setCameraTestOpen(false)} />
+      )}
 
       <section className="notice">
         <div className="notice-icon"><ShieldAlert size={19} /></div>
