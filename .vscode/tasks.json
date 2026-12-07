@@ -4,7 +4,7 @@
     {
       "label": "DriveGuard: Install dependencies",
       "type": "shell",
-      "command": "python3.11 -m venv .venv311 && .venv311/bin/python -m pip install -r backend/requirements.txt && npm --prefix frontend install",
+      "command": "python3.11 -m venv .venv311 && .venv311/bin/python -m pip install -r backend/requirements.txt && .venv311/bin/python scripts/download_vision_model.py && npm --prefix frontend install",
       "options": {
         "cwd": "${workspaceFolder}"
       },

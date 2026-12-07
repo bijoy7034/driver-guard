@@ -29,23 +29,60 @@ class VisionFrameResponse(BaseModel):
     processed_at: str
 
 
+class VisionConfigResponse(BaseModel):
+    ear_closed_threshold: float
+    prolonged_closure_seconds: float
+    head_tilt_threshold_degrees: float
+    sustained_tilt_seconds: float
+    mouth_open_threshold: float
+    yawn_sustained_seconds: float
+
+
 def get_vision_analyzer(request: Request) -> VisionAnalyzer:
-    analyzer = request.app.state.vision_analyzer
-    if analyzer is not None:
+    lock: Lock = request.app.state.vision_lock
+    with lock:
+        analyzer = request.app.state.vision_analyzer
+        if analyzer is not None:
+            return analyzer
+
+        settings = get_settings()
+        try:
+            analyzer = VisionAnalyzer(
+                ear_closed_threshold=settings.vision_ear_closed_threshold,
+                prolonged_closure_seconds=settings.vision_prolonged_closure_seconds,
+                head_tilt_threshold_degrees=settings.vision_head_tilt_threshold_degrees,
+                sustained_tilt_seconds=settings.vision_sustained_tilt_seconds,
+            )
+        except (ImportError, RuntimeError) as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+        request.app.state.vision_analyzer = analyzer
         return analyzer
 
+
+@router.get("/config", response_model=VisionConfigResponse)
+def get_vision_config(request: Request) -> VisionConfigResponse:
+    require_local_request(request)
     settings = get_settings()
-    try:
-        analyzer = VisionAnalyzer(
-            ear_closed_threshold=settings.vision_ear_closed_threshold,
-            prolonged_closure_seconds=settings.vision_prolonged_closure_seconds,
-            head_tilt_threshold_degrees=settings.vision_head_tilt_threshold_degrees,
-            sustained_tilt_seconds=settings.vision_sustained_tilt_seconds,
+    return VisionConfigResponse(
+        ear_closed_threshold=settings.vision_ear_closed_threshold,
+        prolonged_closure_seconds=settings.vision_prolonged_closure_seconds,
+        head_tilt_threshold_degrees=settings.vision_head_tilt_threshold_degrees,
+        sustained_tilt_seconds=settings.vision_sustained_tilt_seconds,
+        mouth_open_threshold=settings.vision_mouth_open_threshold,
+        yawn_sustained_seconds=settings.vision_yawn_sustained_seconds,
+    )
+
+
+def require_local_request(request: Request) -> None:
+    if request.client is None or request.client.host not in {
+        "127.0.0.1",
+        "::1",
+        "testclient",
+    }:
+        raise HTTPException(
+            status_code=403,
+            detail="Vision processing is restricted to localhost",
         )
-    except (ImportError, RuntimeError) as error:
-        raise HTTPException(status_code=503, detail=str(error)) from error
-    request.app.state.vision_analyzer = analyzer
-    return analyzer
 
 
 @router.post("/frame", response_model=VisionFrameResponse)
@@ -54,8 +91,7 @@ async def analyze_frame(
     frame: Annotated[UploadFile, File()],
     analyzer: Annotated[VisionAnalyzer, Depends(get_vision_analyzer)],
 ) -> VisionFrameResponse:
-    if request.client is None or request.client.host not in {"127.0.0.1", "::1", "testclient"}:
-        raise HTTPException(status_code=403, detail="Vision processing is restricted to localhost")
+    require_local_request(request)
     if frame.content_type not in ALLOWED_IMAGE_TYPES:
         raise HTTPException(status_code=415, detail="Upload a JPEG or PNG camera frame")
 
@@ -80,6 +116,7 @@ def reset_vision(
     analyzer: Annotated[VisionAnalyzer, Depends(get_vision_analyzer)],
     request: Request,
 ) -> None:
+    require_local_request(request)
     lock: Lock = request.app.state.vision_lock
     with lock:
         analyzer.reset()

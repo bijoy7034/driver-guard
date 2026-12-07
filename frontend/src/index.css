@@ -1,4 +1,5 @@
 :root {
+  --chart-track: #edf1f1;
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: #172a35;
   background: #f5f7f8;
@@ -8,6 +9,12 @@
   -moz-osx-font-smoothing: grayscale;
   font-optical-sizing: auto;
   font-weight: 400;
+}
+
+:root[data-theme="dark"] {
+  --chart-track: #34464c;
+  color: #dce7e9;
+  background: #090a0b;
 }
 
 * {

@@ -1,8 +1,10 @@
 fastapi>=0.115,<1.0
+cryptography>=43,<47
+python-multipart>=0.0.20,<1.0
 pydantic-settings>=2.6,<3.0
 pymongo>=4.10,<5.0
-numpy>=1.26,<2.0
-mediapipe==0.10.21
+numpy>=2.0,<3.0
+mediapipe==0.10.35
 opencv-contrib-python>=4.10,<5.0
 uvicorn[standard]>=0.32,<1.0
 pytest>=8.3,<9.0

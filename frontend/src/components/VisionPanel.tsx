@@ -1,16 +1,64 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Camera, CameraOff, Eye, X } from "lucide-react";
+import {
+  DrawingUtils,
+  FaceLandmarker,
+  FilesetResolver,
+} from "@mediapipe/tasks-vision";
 
 import {
-  analyzeVisionFrame,
-  resetVision,
+  fetchVisionConfig,
   type VisionAlert,
-  type VisionFrameResult,
 } from "../services/vision";
+import {
+  saveAlertEvent,
+  type AlertEvent,
+} from "../services/account";
 
 type VisionPanelProps = {
   onClose: () => void;
+  onAlertSaved: (event: AlertEvent) => void;
 };
+
+type FacePoint = {
+  x: number;
+  y: number;
+};
+
+type VisionReadings = {
+  face_state: "detected" | "not_detected";
+  eye_state: "open" | "closed" | "unknown";
+  eye_aspect_ratio: number | null;
+  head_tilt_degrees: number | null;
+  mouth_open_ratio: number | null;
+  yawn_state: "possible" | "not_detected" | "unknown";
+  fatigue_state: "possible" | "none" | "unknown";
+  attention_score: number | null;
+  message: string;
+};
+
+type VisionMetrics = {
+  blink_count: number;
+  eye_closure_seconds: number;
+  yawn_count: number;
+  head_tilt_alerts: number;
+  alert_count: number;
+  session_seconds: number;
+};
+
+const EMPTY_METRICS: VisionMetrics = {
+  blink_count: 0,
+  eye_closure_seconds: 0,
+  yawn_count: 0,
+  head_tilt_alerts: 0,
+  alert_count: 0,
+  session_seconds: 0,
+};
+
+const LEFT_EYE_INDICES = [33, 160, 158, 133, 153, 144] as const;
+const RIGHT_EYE_INDICES = [362, 385, 387, 263, 373, 380] as const;
+const MOUTH_LANDMARK_INDICES = { top: 13, bottom: 14, left: 61, right: 291 } as const;
+const SESSION_YAWN_PENALTY_POINTS = 5;
 
 function describeCameraError(error: unknown): string {
   if (error instanceof DOMException) {
@@ -24,33 +72,114 @@ function describeCameraError(error: unknown): string {
   return error instanceof Error ? error.message : "Could not start the camera.";
 }
 
-function playLocalWarning(context: AudioContext): void {
-  const startAt = context.currentTime;
-  [0, 0.32, 0.64].forEach((offset) => {
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    oscillator.type = "sine";
-    oscillator.frequency.value = 880;
-    gain.gain.setValueAtTime(0.0001, startAt + offset);
-    gain.gain.exponentialRampToValueAtTime(0.15, startAt + offset + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, startAt + offset + 0.18);
-    oscillator.connect(gain);
-    gain.connect(context.destination);
-    oscillator.start(startAt + offset);
-    oscillator.stop(startAt + offset + 0.2);
-  });
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : "Unknown error";
 }
 
-function VisionPanel({ onClose }: VisionPanelProps) {
+function eyeAspectRatio(
+  landmarks: FacePoint[],
+  indices: readonly [number, number, number, number, number, number],
+): number {
+  const [first, second, third, fourth, fifth, sixth] = indices.map(
+    (index) => landmarks[index],
+  );
+  if (!first || !second || !third || !fourth || !fifth || !sixth) return 0;
+  const distance = (a: FacePoint, b: FacePoint) =>
+    Math.hypot(a.x - b.x, a.y - b.y);
+  const horizontal = distance(first, fourth);
+  if (horizontal === 0) return 0;
+  return (
+    (distance(second, sixth) + distance(third, fifth)) /
+    (2 * horizontal)
+  );
+}
+
+function headTiltDegrees(landmarks: FacePoint[]): number {
+  const left = landmarks[33];
+  const right = landmarks[263];
+  if (!left || !right) return 0;
+  return (
+    (Math.atan2(right.y - left.y, right.x - left.x) * 180) /
+    Math.PI
+  );
+}
+
+function mouthOpeningRatio(landmarks: FacePoint[]): number {
+  const { top, bottom, left, right } = MOUTH_LANDMARK_INDICES;
+  const upperLip = landmarks[top];
+  const lowerLip = landmarks[bottom];
+  const leftCorner = landmarks[left];
+  const rightCorner = landmarks[right];
+  if (!upperLip || !lowerLip || !leftCorner || !rightCorner) return 0;
+  const mouthWidth = Math.hypot(
+    rightCorner.x - leftCorner.x,
+    rightCorner.y - leftCorner.y,
+  );
+  if (mouthWidth === 0) return 0;
+  return Math.hypot(lowerLip.x - upperLip.x, lowerLip.y - upperLip.y) / mouthWidth;
+}
+
+function playAlarmPulse(context: AudioContext, escalated: boolean): void {
+  const startAt = context.currentTime;
+  const duration = escalated ? 0.32 : 0.2;
+  const oscillator = context.createOscillator();
+  const gain = context.createGain();
+  oscillator.type = "sine";
+  oscillator.frequency.value = escalated ? 1040 : 880;
+  gain.gain.setValueAtTime(0.0001, startAt);
+  gain.gain.exponentialRampToValueAtTime(escalated ? 0.42 : 0.14, startAt + 0.025);
+  gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+  oscillator.connect(gain);
+  gain.connect(context.destination);
+  oscillator.start(startAt);
+  oscillator.stop(startAt + duration + 0.02);
+}
+
+function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const meshCanvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
-  const lastAlertIdRef = useRef<string | null>(null);
+  const drowsyRef = useRef(false);
+  const alarmStartedAtRef = useRef<number | null>(null);
+  const sessionStartedAtRef = useRef<number | null>(null);
+  const blinkCountRef = useRef(0);
+  const eyeClosureTotalMsRef = useRef(0);
+  const yawnCountRef = useRef(0);
+  const tiltAlertCountRef = useRef(0);
+  const alertCountRef = useRef(0);
   const [cameraActive, setCameraActive] = useState(false);
-  const [result, setResult] = useState<VisionFrameResult | null>(null);
+  const [alarmActive, setAlarmActive] = useState(false);
+  const [result, setResult] = useState<VisionReadings | null>(null);
+  const [metrics, setMetrics] = useState<VisionMetrics>(EMPTY_METRICS);
   const [alert, setAlert] = useState<VisionAlert | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [meshError, setMeshError] = useState<string | null>(null);
+  const [eventNotice, setEventNotice] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+
+  useEffect(() => {
+    if (!alarmActive) return;
+    const audioContext = audioContextRef.current;
+    if (!audioContext || audioContext.state === "closed") return;
+
+    let timeoutId = 0;
+    const playNextPulse = () => {
+      if (audioContext.state === "closed") return;
+      const startedAt = alarmStartedAtRef.current;
+      if (startedAt === null) return;
+      const elapsed = Date.now() - startedAt;
+      const escalated = elapsed >= 5000;
+      playAlarmPulse(audioContext, escalated);
+      const nextPulseDelay = escalated
+        ? 450
+        : Math.min(900, Math.max(50, 5000 - elapsed));
+      timeoutId = window.setTimeout(playNextPulse, nextPulseDelay);
+    };
+
+    playNextPulse();
+    return () => window.clearTimeout(timeoutId);
+  }, [alarmActive]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -64,72 +193,348 @@ function VisionPanel({ onClose }: VisionPanelProps) {
   useEffect(() => {
     if (!cameraActive) return;
     let active = true;
-    let timer: number | undefined;
+    let animationFrame = 0;
+    let lastDetectionAt = -Infinity;
+    let lastUiUpdateAt = -Infinity;
+    let landmarker: FaceLandmarker | null = null;
     const controller = new AbortController();
-    const canvas = document.createElement("canvas");
+    let eyesClosedSince: number | null = null;
+    let eyeAlertSent = false;
+    let tiltSince: number | null = null;
+    let tiltAlertSent = false;
+    let yawnSince: number | null = null;
+    let yawnAlertSent = false;
 
-    async function readFrame(): Promise<void> {
-      const video = videoRef.current;
-      if (!active || !video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
-        if (active) timer = window.setTimeout(() => void readFrame(), 250);
-        return;
-      }
-
-      const scale = Math.min(1, 640 / video.videoWidth, 480 / video.videoHeight);
-      canvas.width = Math.round(video.videoWidth * scale);
-      canvas.height = Math.round(video.videoHeight * scale);
-      if (canvas.width === 0 || canvas.height === 0) {
-        timer = window.setTimeout(() => void readFrame(), 250);
-        return;
-      }
-      const context = canvas.getContext("2d");
-      if (!context) {
-        setError("This browser could not prepare a camera frame.");
-        return;
-      }
-      context.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-      const image = await new Promise<Blob | null>((resolve) => {
-        canvas.toBlob(resolve, "image/jpeg", 0.65);
-      });
-      if (!active || !image) return;
-
+    async function startLocalAnalysis(): Promise<void> {
       try {
-        const nextResult = await analyzeVisionFrame(image, controller.signal);
-        if (!active) return;
-        setResult(nextResult);
-        setError(null);
-        if (
-          nextResult.alert &&
-          nextResult.alert.event_id !== lastAlertIdRef.current
-        ) {
-          lastAlertIdRef.current = nextResult.alert.event_id;
-          setAlert(nextResult.alert);
-          if (audioContextRef.current) {
-            playLocalWarning(audioContextRef.current);
-          }
+        const [config, fileset] = await Promise.all([
+          fetchVisionConfig(controller.signal),
+          FilesetResolver.forVisionTasks("/mediapipe/wasm"),
+        ]);
+        landmarker = await FaceLandmarker.createFromOptions(fileset, {
+          baseOptions: {
+            modelAssetPath: "/models/face_landmarker.task",
+            delegate: "CPU",
+          },
+          runningMode: "VIDEO",
+          numFaces: 1,
+          minFaceDetectionConfidence: 0.5,
+          minFacePresenceConfidence: 0.5,
+          minTrackingConfidence: 0.5,
+        });
+        if (!active) {
+          landmarker.close();
+          return;
         }
-      } catch (requestError) {
-        if (!active || controller.signal.aborted) return;
-        setError(
-          requestError instanceof Error
-            ? requestError.message
-            : "Local vision service could not process the camera frame.",
-        );
-        setIsAnalyzing(false);
-        return;
-      }
 
-      if (active) timer = window.setTimeout(() => void readFrame(), 700);
+        const meshCanvas = meshCanvasRef.current;
+        if (!meshCanvas) {
+          throw new Error("The local face grid canvas is unavailable.");
+        }
+        const context = meshCanvas.getContext("2d");
+        if (!context) {
+          throw new Error("This browser could not draw the local face grid.");
+        }
+        const canvas: HTMLCanvasElement = meshCanvas;
+        const canvasContext: CanvasRenderingContext2D = context;
+        const drawingUtils = new DrawingUtils(canvasContext);
+
+        function drawNextFrame(timestamp: number): void {
+          if (!active) return;
+          const video = videoRef.current;
+          if (
+            video &&
+            video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
+            timestamp - lastDetectionAt >= 33
+          ) {
+            lastDetectionAt = timestamp;
+            if (
+              canvas.width !== video.videoWidth ||
+              canvas.height !== video.videoHeight
+            ) {
+              canvas.width = video.videoWidth;
+              canvas.height = video.videoHeight;
+            }
+            canvasContext.clearRect(0, 0, canvas.width, canvas.height);
+            try {
+              const landmarks =
+                landmarker?.detectForVideo(video, timestamp).faceLandmarks[0];
+              if (!landmarks) {
+                if (eyesClosedSince !== null) {
+                  eyeClosureTotalMsRef.current += Math.max(
+                    0,
+                    timestamp - eyesClosedSince,
+                  );
+                }
+                eyesClosedSince = null;
+                eyeAlertSent = false;
+                tiltSince = null;
+                tiltAlertSent = false;
+                yawnSince = null;
+                yawnAlertSent = false;
+                alarmStartedAtRef.current = null;
+                setAlarmActive(false);
+                drowsyRef.current = false;
+                if (timestamp - lastUiUpdateAt >= 100) {
+                  lastUiUpdateAt = timestamp;
+                  setResult({
+                    face_state: "not_detected",
+                    eye_state: "unknown",
+                    eye_aspect_ratio: null,
+                    head_tilt_degrees: null,
+                    mouth_open_ratio: null,
+                    yawn_state: "unknown",
+                    fatigue_state: "unknown",
+                    attention_score: null,
+                    message: "No face detected. Check camera position and lighting.",
+                  });
+                  setMetrics({
+                    blink_count: blinkCountRef.current,
+                    eye_closure_seconds: Number(
+                      (eyeClosureTotalMsRef.current / 1000).toFixed(1),
+                    ),
+                    yawn_count: yawnCountRef.current,
+                    head_tilt_alerts: tiltAlertCountRef.current,
+                    alert_count: alertCountRef.current,
+                    session_seconds: Math.floor(
+                      (Date.now() - (sessionStartedAtRef.current ?? Date.now())) /
+                        1000,
+                    ),
+                  });
+                }
+              } else {
+                const eyeRatio =
+                  (eyeAspectRatio(landmarks, LEFT_EYE_INDICES) +
+                    eyeAspectRatio(landmarks, RIGHT_EYE_INDICES)) /
+                  2;
+                const tilt = headTiltDegrees(landmarks);
+                const mouthRatio = mouthOpeningRatio(landmarks);
+                const mouthIsOpen = mouthRatio >= config.mouth_open_threshold;
+                const eyeState =
+                  eyeRatio < config.ear_closed_threshold ? "closed" : "open";
+                const nextAlerts: VisionAlert[] = [];
+
+                if (eyeState === "open") {
+                  if (eyesClosedSince !== null) {
+                    const closureDuration = Math.max(0, timestamp - eyesClosedSince);
+                    eyeClosureTotalMsRef.current += closureDuration;
+                    if (
+                      closureDuration >= 80 &&
+                      closureDuration <
+                        config.prolonged_closure_seconds * 1000
+                    ) {
+                      blinkCountRef.current += 1;
+                    }
+                  }
+                  eyesClosedSince = null;
+                  eyeAlertSent = false;
+                  alarmStartedAtRef.current = null;
+                  setAlarmActive(false);
+                } else if (eyesClosedSince === null) {
+                  eyesClosedSince = timestamp;
+                } else if (
+                  !eyeAlertSent &&
+                  timestamp - eyesClosedSince >=
+                    config.prolonged_closure_seconds * 1000
+                ) {
+                  eyeAlertSent = true;
+                  alarmStartedAtRef.current = Date.now();
+                  setAlarmActive(true);
+                  nextAlerts.push({
+                    event_id: crypto.randomUUID(),
+                    event_type: "PROLONGED_EYE_CLOSURE",
+                    message:
+                      "Possible prolonged eye closure. Stop in a safe place and rest.",
+                    occurred_at: new Date().toISOString(),
+                  });
+                }
+
+                if (Math.abs(tilt) < config.head_tilt_threshold_degrees) {
+                  tiltSince = null;
+                  tiltAlertSent = false;
+                } else if (tiltSince === null) {
+                  tiltSince = timestamp;
+                } else if (
+                  !tiltAlertSent &&
+                  timestamp - tiltSince >= config.sustained_tilt_seconds * 1000
+                ) {
+                  tiltAlertSent = true;
+                  tiltAlertCountRef.current += 1;
+                  nextAlerts.push({
+                    event_id: crypto.randomUUID(),
+                    event_type: "SUSTAINED_HEAD_TILT",
+                    message: "Sustained head tilt detected. Check your posture.",
+                    occurred_at: new Date().toISOString(),
+                  });
+                }
+
+                if (!mouthIsOpen) {
+                  yawnSince = null;
+                  yawnAlertSent = false;
+                } else if (yawnSince === null) {
+                  yawnSince = timestamp;
+                } else if (
+                  !yawnAlertSent &&
+                  timestamp - yawnSince >= config.yawn_sustained_seconds * 1000
+                ) {
+                  yawnAlertSent = true;
+                  yawnCountRef.current += 1;
+                  nextAlerts.push({
+                    event_id: crypto.randomUUID(),
+                    event_type: "SUSTAINED_YAWNING",
+                    message:
+                      "Possible sustained yawn detected. This is an approximate signal, not a diagnosis.",
+                    occurred_at: new Date().toISOString(),
+                  });
+                }
+
+                drowsyRef.current = eyeAlertSent;
+                drawingUtils.drawConnectors(
+                  landmarks,
+                  FaceLandmarker.FACE_LANDMARKS_TESSELATION,
+                  {
+                    color: drowsyRef.current ? "#ff525b" : "#70f2c4",
+                    lineWidth: 1,
+                  },
+                );
+
+                for (const nextAlert of nextAlerts) {
+                  alertCountRef.current += 1;
+                  setAlert(nextAlert);
+                  void saveAlertEvent(nextAlert)
+                    .then((savedEvent) => {
+                      if (!savedEvent) {
+                        setEventNotice("Sign in to save alerts to your history.");
+                        return;
+                      }
+                      onAlertSaved(savedEvent);
+                      if (savedEvent.email_delivery === "failed") {
+                        setEventNotice(
+                          savedEvent.email_error ??
+                            "Alert saved, but email delivery failed.",
+                        );
+                      } else if (savedEvent.email_delivery === "sent") {
+                        setEventNotice("Alert saved and sent to your verified email.");
+                      } else {
+                        setEventNotice("Alert saved to your history.");
+                      }
+                    })
+                    .catch((saveError: unknown) => {
+                      setEventNotice(
+                        `Local alert is active, but history could not be saved: ${describeError(saveError)}`,
+                      );
+                    });
+                }
+                if (timestamp - lastUiUpdateAt >= 100) {
+                  lastUiUpdateAt = timestamp;
+                  const closedDurationMs =
+                    eyeState === "closed" && eyesClosedSince !== null
+                      ? Math.max(0, timestamp - eyesClosedSince)
+                      : 0;
+                  const tiltedDurationMs =
+                    Math.abs(tilt) >= config.head_tilt_threshold_degrees &&
+                    tiltSince !== null
+                      ? Math.max(0, timestamp - tiltSince)
+                      : 0;
+                  const yawnDurationMs =
+                    mouthIsOpen && yawnSince !== null
+                      ? Math.max(0, timestamp - yawnSince)
+                      : 0;
+                  const eyePenalty = Math.min(
+                    50,
+                    (closedDurationMs /
+                      (config.prolonged_closure_seconds * 1000)) *
+                      50,
+                  );
+                  const tiltPenalty = Math.min(
+                    25,
+                    (tiltedDurationMs / (config.sustained_tilt_seconds * 1000)) *
+                      25,
+                  );
+                  const yawnPenalty = Math.min(
+                    25,
+                    (yawnDurationMs / (config.yawn_sustained_seconds * 1000)) *
+                      25,
+                  );
+                  const sessionYawnPenalty =
+                    yawnCountRef.current * SESSION_YAWN_PENALTY_POINTS;
+                  setResult({
+                    face_state: "detected",
+                    eye_state: eyeState,
+                    eye_aspect_ratio: Number(eyeRatio.toFixed(4)),
+                    head_tilt_degrees: Number(tilt.toFixed(1)),
+                    mouth_open_ratio: Number(mouthRatio.toFixed(3)),
+                    yawn_state: yawnAlertSent ? "possible" : "not_detected",
+                    fatigue_state:
+                      alertCountRef.current > 0 ? "possible" : "none",
+                    attention_score: Math.max(
+                      0,
+                      Math.round(
+                        100 -
+                          eyePenalty -
+                          tiltPenalty -
+                          yawnPenalty -
+                          sessionYawnPenalty,
+                      ),
+                    ),
+                    message: "Face detected. Measurements are estimates.",
+                  });
+                  setMetrics({
+                    blink_count: blinkCountRef.current,
+                    eye_closure_seconds: Number(
+                      (
+                        (eyeClosureTotalMsRef.current + closedDurationMs) /
+                        1000
+                      ).toFixed(1),
+                    ),
+                    yawn_count: yawnCountRef.current,
+                    head_tilt_alerts: tiltAlertCountRef.current,
+                    alert_count: alertCountRef.current,
+                    session_seconds: Math.floor(
+                      (Date.now() - (sessionStartedAtRef.current ?? Date.now())) /
+                        1000,
+                    ),
+                  });
+                }
+              }
+            } catch (analysisError) {
+              active = false;
+              setIsAnalyzing(false);
+              setResult(null);
+              landmarker?.close();
+              landmarker = null;
+              setMeshError(
+                analysisError instanceof Error
+                  ? `Local face analysis failed: ${analysisError.message}`
+                  : "Local face analysis failed.",
+              );
+              return;
+            }
+          }
+          animationFrame = window.requestAnimationFrame(drawNextFrame);
+        }
+
+        setMeshError(null);
+        setIsAnalyzing(true);
+        animationFrame = window.requestAnimationFrame(drawNextFrame);
+      } catch (analysisError) {
+        if (active) {
+          setIsAnalyzing(false);
+          setMeshError(
+            analysisError instanceof Error
+              ? `Local face analysis unavailable: ${analysisError.message}`
+              : "Local face analysis could not be initialized.",
+          );
+        }
+      }
     }
 
-    setIsAnalyzing(true);
-    void readFrame();
+    void startLocalAnalysis();
     return () => {
       active = false;
-      if (timer !== undefined) window.clearTimeout(timer);
       controller.abort();
-      setIsAnalyzing(false);
+      window.cancelAnimationFrame(animationFrame);
+      landmarker?.close();
     };
   }, [cameraActive]);
 
@@ -143,9 +548,20 @@ function VisionPanel({ onClose }: VisionPanelProps) {
 
   async function startCamera(): Promise<void> {
     setError(null);
+    setMeshError(null);
     setResult(null);
     setAlert(null);
-    lastAlertIdRef.current = null;
+    setEventNotice(null);
+    setAlarmActive(false);
+    alarmStartedAtRef.current = null;
+    drowsyRef.current = false;
+    sessionStartedAtRef.current = Date.now();
+    blinkCountRef.current = 0;
+    eyeClosureTotalMsRef.current = 0;
+    yawnCountRef.current = 0;
+    tiltAlertCountRef.current = 0;
+    alertCountRef.current = 0;
+    setMetrics(EMPTY_METRICS);
     if (!navigator.mediaDevices?.getUserMedia) {
       setError("Camera access requires HTTPS or localhost and a supported browser.");
       return;
@@ -171,40 +587,52 @@ function VisionPanel({ onClose }: VisionPanelProps) {
     setCameraActive(false);
     setIsAnalyzing(false);
     setResult(null);
+    setMetrics(EMPTY_METRICS);
     setAlert(null);
-    const controller = new AbortController();
-    try {
-      await resetVision(controller.signal);
-    } catch (resetError) {
-      setError(
-        resetError instanceof Error
-          ? resetError.message
-          : "Could not clear the local vision state.",
-      );
-    }
+    setEventNotice(null);
+    setAlarmActive(false);
+    alarmStartedAtRef.current = null;
+    setMeshError(null);
+    drowsyRef.current = false;
+    await audioContextRef.current?.close();
+    audioContextRef.current = null;
+  }
+
+  async function closePanel(): Promise<void> {
+    if (cameraActive) await stopCamera();
+    onClose();
   }
 
   return (
     <section className="vision-panel" aria-labelledby="vision-panel-title">
       <header className="vision-panel-header">
         <div>
-          <p className="eyebrow">LOCAL CAMERA TEST</p>
-          <h2 id="vision-panel-title">Face and eye monitoring</h2>
+          <p className="eyebrow">LOCAL MONITORING</p>
+          <h2 id="vision-panel-title">Drowsiness indicators</h2>
         </div>
-        <button className="icon-button" onClick={onClose} aria-label="Close camera test">
+        <button className="icon-button" onClick={() => void closePanel()} aria-label="Close local monitoring">
           <X size={18} />
         </button>
       </header>
 
       <p className="vision-privacy">
-        Camera starts only when you choose. Temporary, downscaled frames are
-        analyzed by the local Python service and are not saved or sent to a
-        cloud service.
+        Camera starts only when you choose. Face tracking, measurements, and
+        alerts run locally in your browser; camera frames are not uploaded or
+        saved. Prolonged eye closure starts a repeating alarm that becomes
+        louder and faster after five seconds, then stops when eyes reopen or
+        face tracking is lost.
       </p>
 
       <div className="vision-layout">
         <div className="camera-frame">
           <video ref={videoRef} autoPlay muted playsInline />
+          {cameraActive && (
+            <canvas
+              ref={meshCanvasRef}
+              className="camera-mesh"
+              aria-hidden="true"
+            />
+          )}
           {!cameraActive && (
             <div className="camera-placeholder">
               <CameraOff size={28} />
@@ -212,11 +640,54 @@ function VisionPanel({ onClose }: VisionPanelProps) {
             </div>
           )}
           {cameraActive && (
-            <span className="camera-live"><span /> CAMERA ON</span>
+            <span className="camera-live"><span /> CAMERA ON · PROTOTYPE</span>
           )}
         </div>
 
         <div className="vision-readings">
+          <div
+            className={`attention-reading ${
+              result?.attention_score === null ||
+              result?.attention_score === undefined
+                ? "unavailable"
+                : result.attention_score < 60
+                  ? "low"
+                  : result.attention_score < 80
+                    ? "caution"
+                    : "high"
+            }`}
+          >
+            <span>
+              <strong>Attention estimate</strong>
+              <small>Each possible yawn lowers this session’s score by 5 · not a safety measure</small>
+            </span>
+            <strong>
+              {result?.attention_score == null
+                ? "—"
+                : `${result.attention_score} / 100`}
+            </strong>
+          </div>
+          <div
+            className={`fatigue-reading ${
+              result?.fatigue_state === "possible"
+                ? "possible"
+                : result?.fatigue_state === "none"
+                  ? "none"
+                  : "unknown"
+            }`}
+          >
+            <span className="fatigue-reading-copy">
+              <strong>Fatigue cues this session</strong>
+              <small>Based on sustained eye, head, and mouth signals</small>
+            </span>
+            <strong>
+              {result?.fatigue_state === "possible"
+                ? "Possible signs"
+                : result?.fatigue_state === "none"
+                  ? "No sustained signs"
+                  : "Unable to assess"}
+            </strong>
+          </div>
           <div className="vision-reading">
             <span><Camera size={15} /> Face</span>
             <strong>{result?.face_state === "detected" ? "Detected" : result ? "Not detected" : "Waiting"}</strong>
@@ -226,16 +697,31 @@ function VisionPanel({ onClose }: VisionPanelProps) {
             <strong>{result?.eye_state ?? "Waiting"}</strong>
           </div>
           <div className="vision-reading">
-            <span>Eye ratio (prototype)</span>
+            <span>Eye closure ratio</span>
             <strong>{result?.eye_aspect_ratio?.toFixed(3) ?? "—"}</strong>
           </div>
           <div className="vision-reading">
             <span>Head tilt (estimate)</span>
             <strong>{result?.head_tilt_degrees != null ? `${result.head_tilt_degrees}°` : "—"}</strong>
           </div>
+          <div className="vision-reading">
+            <span>Possible yawn</span>
+            <strong>
+              {result?.yawn_state === "possible"
+                ? "Detected"
+                : result?.yawn_state === "unknown"
+                  ? "Unknown"
+                  : result
+                    ? "Not detected"
+                    : "Waiting"}
+            </strong>
+          </div>
           <p className="vision-message" role="status">
-            {error ?? result?.message ?? "Start the camera to begin local analysis."}
+            {error ?? meshError ?? result?.message ?? "Start the camera to begin local analysis."}
           </p>
+          {eventNotice && (
+            <p className="vision-message" role="status">{eventNotice}</p>
+          )}
           {alert && (
             <div className="vision-alert" role="alert">
               <AlertTriangle size={18} />
@@ -246,7 +732,7 @@ function VisionPanel({ onClose }: VisionPanelProps) {
           <div className="vision-controls">
             {!cameraActive ? (
               <button className="primary-button" onClick={() => void startCamera()}>
-                <Camera size={16} /> Allow camera and start test
+                    <Camera size={16} /> Allow camera and start monitoring
               </button>
             ) : (
               <button className="stop-button" onClick={() => void stopCamera()}>
@@ -262,10 +748,45 @@ function VisionPanel({ onClose }: VisionPanelProps) {
         </div>
       </div>
 
-      <p className="vision-caution">
-        Prototype thresholds are not clinically validated. Test while parked;
-        never rely on this as a medical or driving-safety system.
-      </p>
+      <div className="vision-metrics" aria-label="Live session metrics">
+        <div className="vision-metric">
+          <span>Blinks</span>
+          <strong>{metrics.blink_count}</strong>
+        </div>
+        <div className="vision-metric">
+          <span>Eyes closed</span>
+          <strong>{metrics.eye_closure_seconds.toFixed(1)} s</strong>
+        </div>
+        <div className="vision-metric">
+          <span>Possible yawns</span>
+          <strong>{metrics.yawn_count}</strong>
+        </div>
+        <div className="vision-metric">
+          <span>Sustained tilts</span>
+          <strong>{metrics.head_tilt_alerts}</strong>
+        </div>
+        <div className="vision-metric">
+          <span>Session alerts</span>
+          <strong>{metrics.alert_count}</strong>
+        </div>
+        <div className="vision-metric">
+          <span>Session time</span>
+          <strong>
+            {Math.floor(metrics.session_seconds / 60)}:
+            {String(metrics.session_seconds % 60).padStart(2, "0")}
+          </strong>
+        </div>
+      </div>
+
+      {cameraActive && (
+        <p className="vision-caution">
+          Prototype camera feature. “Possible signs” means sustained visual
+          cues were observed; it does not determine that a driver is tired or
+          safe to drive. Indicators are experimental and not clinically
+          validated. Test while parked; never rely on this as a medical or
+          driving-safety system.
+        </p>
+      )}
     </section>
   );
 }

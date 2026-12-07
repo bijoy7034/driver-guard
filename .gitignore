@@ -3,6 +3,9 @@
 .env.*
 !.env.example
 frontend/.env.local
+vision/models/face_landmarker.task
+frontend/public/models/face_landmarker.task
+frontend/public/mediapipe/wasm/
 frontend/.env.*.local
 
 # Python

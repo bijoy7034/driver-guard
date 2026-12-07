@@ -4,6 +4,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from math import atan2, degrees, hypot
+from pathlib import Path
 from time import monotonic
 from typing import Literal, Protocol
 from uuid import uuid4
@@ -21,16 +22,12 @@ class Landmark(Protocol):
     y: float
 
 
-class FaceLandmarks(Protocol):
-    landmark: Sequence[Landmark]
-
-
 class MeshResult(Protocol):
-    multi_face_landmarks: Sequence[FaceLandmarks] | None
+    face_landmarks: Sequence[Sequence[Landmark]]
 
 
 class FaceMesh(Protocol):
-    def process(self, image: np.ndarray) -> MeshResult: ...
+    def detect_for_video(self, image: object, timestamp_ms: int) -> MeshResult: ...
 
 
 @dataclass(frozen=True)
@@ -95,28 +92,40 @@ class VisionAnalyzer:
         self._sustained_tilt_seconds = sustained_tilt_seconds
         self._clock = clock
         self._mesh = mesh if mesh is not None else self._create_face_mesh()
+        self._last_timestamp_ms = -1
         self._eyes_closed_since: float | None = None
         self._eye_alert_sent = False
         self._tilt_since: float | None = None
         self._tilt_alert_sent = False
+        self._last_frame_at: float | None = None
 
     @staticmethod
     def _create_face_mesh() -> FaceMesh:
         try:
-            import mediapipe as mp
+            from mediapipe.tasks import python as mp_python
+            from mediapipe.tasks.python import vision as mp_vision
         except ImportError as error:
             raise RuntimeError(
                 "MediaPipe is required for local camera analysis; "
                 "install backend/requirements.txt"
             ) from error
 
-        return mp.solutions.face_mesh.FaceMesh(
-            static_image_mode=False,
-            max_num_faces=1,
-            refine_landmarks=True,
-            min_detection_confidence=0.5,
+        model_path = Path(__file__).parent / "models" / "face_landmarker.task"
+        if not model_path.is_file():
+            raise RuntimeError(
+                "Face Landmarker model is missing; run "
+                "'DriveGuard: Install dependencies' in VS Code"
+            )
+
+        options = mp_vision.FaceLandmarkerOptions(
+            base_options=mp_python.BaseOptions(model_asset_path=str(model_path)),
+            running_mode=mp_vision.RunningMode.VIDEO,
+            num_faces=1,
+            min_face_detection_confidence=0.5,
+            min_face_presence_confidence=0.5,
             min_tracking_confidence=0.5,
         )
+        return mp_vision.FaceLandmarker.create_from_options(options)
 
     def close(self) -> None:
         close = getattr(self._mesh, "close", None)
@@ -128,6 +137,7 @@ class VisionAnalyzer:
         self._eye_alert_sent = False
         self._tilt_since = None
         self._tilt_alert_sent = False
+        self._last_frame_at = None
 
     def process_jpeg(self, frame_bytes: bytes) -> VisionResult:
         image_buffer = np.frombuffer(frame_bytes, dtype=np.uint8)
@@ -135,10 +145,22 @@ class VisionAnalyzer:
         if frame is None:
             raise ValueError("The uploaded frame is not a valid image")
 
-        rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        result = self._mesh.process(rgb_frame)
-        faces = result.multi_face_landmarks
         now = self._clock()
+        if self._last_frame_at is not None and now - self._last_frame_at > 2.5:
+            self.reset()
+        self._last_frame_at = now
+
+        rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        timestamp_ms = max(self._last_timestamp_ms + 1, int(now * 1000))
+        self._last_timestamp_ms = timestamp_ms
+        import mediapipe as mp
+
+        image = mp.Image(
+            image_format=mp.ImageFormat.SRGB,
+            data=rgb_frame,
+        )
+        result = self._mesh.detect_for_video(image, timestamp_ms)
+        faces = result.face_landmarks
         processed_at = datetime.now(timezone.utc)
 
         if not faces:
@@ -153,7 +175,7 @@ class VisionAnalyzer:
                 processed_at=processed_at,
             )
 
-        landmarks = faces[0].landmark
+        landmarks = faces[0]
         ear = (
             eye_aspect_ratio(landmarks, self._LEFT_EYE)
             + eye_aspect_ratio(landmarks, self._RIGHT_EYE)

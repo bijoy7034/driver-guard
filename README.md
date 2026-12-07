@@ -1,18 +1,27 @@
 # DriveGuard AI
 
-DriveGuard AI is a prototype driver-monitoring project. Its purpose is to
+DriveGuard AI is a driver-monitoring application. Its purpose is to
 surface possible drowsiness indicators and sensor readings for review. It is
 not a medical device or a certified automotive safety system, and it cannot
 guarantee that a driver is safe to drive. Do not use it to control vehicle
 functions.
 
-The repository is starting with the independently runnable Phase 1 foundation
-from the project plan. It currently provides a React/TypeScript status page,
-a FastAPI health endpoint, and an environment-configured MongoDB connection.
-It does not yet include authentication, real sensor ingestion, camera
-detection, or email alerts. The IoT integration contract is documented in
-[`docs/iot-integration.md`](docs/iot-integration.md); no hardware connection is
-claimed.
+The application includes a React/TypeScript interface with a side navigation,
+sign-in gate, recent-activity dashboard and dedicated health profile, alert
+history, and settings pages. The FastAPI API stores accounts, optional health
+profiles, and alerts in MongoDB, and provides privacy controls for exporting
+or deleting stored account data. Camera face-mesh, eye-closure, sustained
+head-tilt, possible-yawn analysis, a heuristic attention estimate, and
+visual/audio warnings run locally in the browser; camera frames are not
+uploaded or saved.
+The "possible fatigue signs" state reflects sustained visual cues, not a
+reliable determination of whether a driver is tired.
+The browser-webcam detection is experimental, not a production-ready driving
+safety system, medical device, or certified automotive safety system. It
+cannot guarantee that a driver is safe to drive or control vehicle functions.
+IoT integration remains postponed; its planned contract is documented in
+[`docs/iot-integration.md`](docs/iot-integration.md), and no hardware
+connection is claimed.
 
 ## Requirements
 
@@ -37,22 +46,30 @@ another local project. Stop each task from its terminal with **Ctrl+C**.
 
 ### Start from a terminal
 
-1. Copy `.env.example` to `.env` and set `APP_SECRET_KEY` to a random local
-   value. The secret is reserved for later authentication work and is not
-   currently used by the Phase 1 service.
+1. Copy `.env.example` to `.env`. Keep `.env` private and set a unique
+   `APP_SECRET_KEY` before exposing the API beyond local development.
 2. Start MongoDB, or set `DATABASE_URL` to a MongoDB instance you control.
-3. Install and start the API from the repository root:
+3. Set a unique, high-entropy `APP_SECRET_KEY` before allowing users to save
+   SMTP settings. After signing in, use **Settings → Personal email sender** to
+   enter an SMTP server and sender. DriveGuard sends a test email to the
+   account's email address and stores the complete SMTP configuration encrypted
+   in MongoDB. For Gmail, use `smtp.gmail.com`, port `587`, TLS, the full Gmail
+   address, and a Google app password (not the Google account password). Never
+   commit `APP_SECRET_KEY` or SMTP credentials. The `SMTP_*` environment
+   settings remain available as an optional app-wide fallback.
+4. Install and start the API from the repository root:
 
    ```sh
    python3.11 -m venv .venv311
    .venv311/bin/python -m pip install -r backend/requirements.txt
+   .venv311/bin/python scripts/download_vision_model.py
    .venv311/bin/python -m uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8001
    ```
 
    The API is at `http://localhost:8001`; its status endpoint is
    `http://localhost:8001/api/v1/health`. API documentation is available at
    `http://localhost:8001/docs`.
-4. In another terminal, start the frontend:
+5. In another terminal, start the frontend:
 
    ```sh
    cd frontend
@@ -68,17 +85,54 @@ checked. Its health endpoint returns `503` with a `degraded` status until the
 database responds to a ping; the frontend displays that state rather than
 mistaking missing data for normal operation.
 
+## Local camera monitoring
+
+1. Start the API and frontend using the VS Code tasks above.
+2. Open `http://localhost:5173`, sign in, and choose **Local vision** from the
+   side navigation.
+3. Choose **Allow camera and start monitoring** and grant camera permission.
+4. Face the camera in a well-lit room. The facial-landmark grid, eye state,
+   approximate head tilt, and sustained mouth-opening detection are computed
+   locally in the browser. Mouth opening is only a possible-yawn signal and
+   may also detect speech. The app only requests thresholds from the API;
+   camera frames are not uploaded or saved.
+5. After prolonged eye closure is detected, the grid turns red and a repeating
+   alarm sounds. If closure continues for five more seconds, the alarm becomes
+   louder and more frequent. It stops when the eyes reopen or the face is lost.
+   Keep your eyes closed only while seated and parked if checking the warning.
+6. **Stop camera** releases the browser camera.
+
+The closure, head-tilt, and mouth-opening thresholds are configurable via the
+`VISION_*` variables in `.env`; they are experimental and not clinically
+validated. If signed in, detected alerts are stored in that account's history.
+Email alerts go only to the verified account email and are sent only when the
+user enables them and a personal or app-wide SMTP sender is configured. The
+live attention estimate is a rule-based visual heuristic, not a validated
+measure of driver attention.
+
+## Accounts and personal data
+
+Creating an account requires consent. The dashboard shows recent activity and
+charts for daily alerts and alert types, including eye closure, head tilt, and
+possible yawning. Use **Health profile**, **Alert history**, and **Settings**
+in the side navigation to manage optional health details, saved alerts, email
+notifications, exports, and deletion. Profile and alert data remain stored
+until the account owner deletes them; there is no automatic expiry. Email
+verification and delivery can be configured per account in **Settings** after
+the server operator sets a unique `APP_SECRET_KEY`.
+
 ## Checks
 
 From the repository root:
 
 ```sh
-pytest backend/tests
+.venv311/bin/python -m pytest backend/tests
 ```
 
 In `frontend/`:
 
 ```sh
+cd frontend
 npm run build
 ```
 
@@ -86,6 +140,7 @@ npm run build
 
 - `backend/` — FastAPI service, MongoDB lifecycle, and tests.
 - `frontend/` — React + TypeScript web application.
+- `vision/` — local face landmark analysis; model weights are downloaded during setup.
 - `docs/` — implementation status and integration notes.
 - `firmware/esp32_max30102/` — reserved hardware integration area; no
   firmware or sensor readings are implemented yet.

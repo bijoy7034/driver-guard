@@ -38,12 +38,10 @@ class FakeMesh:
     def __init__(self, faces):
         self.faces = iter(faces)
 
-    def process(self, _image):
+    def detect_for_video(self, _image, _timestamp_ms):
         landmarks = next(self.faces)
         return SimpleNamespace(
-            multi_face_landmarks=(
-                [SimpleNamespace(landmark=landmarks)] if landmarks is not None else None
-            )
+            face_landmarks=[landmarks] if landmarks is not None else []
         )
 
 
@@ -130,6 +128,22 @@ def test_camera_frame_endpoint_returns_face_state(
     assert response.status_code == 200
     assert response.json()["face_state"] == "not_detected"
     assert response.json()["eye_state"] == "unknown"
+
+
+def test_vision_config_returns_analysis_thresholds(
+    vision_client: tuple[TestClient, FakeAnalyzer],
+) -> None:
+    client, _ = vision_client
+
+    response = client.get("/api/v1/vision/config")
+
+    assert response.status_code == 200
+    assert response.json()["ear_closed_threshold"] == 0.20
+    assert response.json()["prolonged_closure_seconds"] == 2.0
+    assert response.json()["head_tilt_threshold_degrees"] == 25.0
+    assert response.json()["sustained_tilt_seconds"] == 2.0
+    assert response.json()["mouth_open_threshold"] == 0.45
+    assert response.json()["yawn_sustained_seconds"] == 1.2
 
 
 def test_camera_frame_endpoint_rejects_non_image_upload(

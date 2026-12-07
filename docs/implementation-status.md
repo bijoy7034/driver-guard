@@ -1,36 +1,59 @@
 # Implementation status
 
-## Phase 1 — Foundation and application setup
+## Application
 
-**Status: Complete**
+- React + TypeScript frontend with a responsive side navigation and dedicated
+  overview, local vision, health profile, alert history, and settings pages.
+- Sign-in is required before the application dashboard or user features are
+  available. Account creation is available from the sign-in page.
+- The signed-in dashboard shows recent activity and seven-day/30-day charts
+  for eye-closure, head-tilt, and possible-yawn alerts.
+- FastAPI backend with MongoDB-backed accounts, profile storage, alert history,
+  account export/deletion, and service health reporting.
+- Signed-in users can configure a personal SMTP sender in Settings. The server
+  tests the connection before storing all settings encrypted in MongoDB.
+  Verification and opted-in alert emails go only to the account email address;
+  app-wide environment SMTP settings remain an optional fallback.
+- Light/dark appearance can be toggled and is retained in browser storage.
 
-- Created the React + TypeScript + Vite frontend.
-- Created the FastAPI backend and API health endpoint.
-- Configured MongoDB through environment variables and a managed client
-  lifecycle.
-- Added CORS configuration and a frontend health check that distinguishes an
-  unavailable API from a degraded database connection.
-- Added a MongoDB-free test path for both healthy and degraded health responses.
-- Added local setup, environment, and IoT-boundary documentation.
+## Local camera monitoring
 
-**Verification:** `python -m pytest backend/tests` (2 passed); `npm run build`
-in `frontend/` passed; live API/frontend smoke check passed (health response,
-MongoDB ping, CORS origin, and Vite page).
+- Face mesh, eye-closure, head-tilt, and sustained mouth-opening analysis run
+  locally in the browser. Camera frames are not uploaded or saved.
+- The camera page shows an experimental-feature notice only while the camera
+  is active. The grid turns red after prolonged eye closure.
+- Prolonged eye closure triggers a repeating local alarm. If closure continues
+  for five seconds after the alert, the sound becomes louder and repeats more
+  frequently; it stops when eyes reopen or the face is lost.
+- Sustained mouth opening is recorded as a possible yawn. It can also detect
+  speech, so it is only an approximate indicator.
+- The monitor shows a live rule-based attention estimate, blink count, eye
+  closure duration, possible-yawn count, sustained head-tilt count, session
+  alert count, and monitoring duration. Each detected possible yawn subtracts
+  five points from the session estimate. A "possible fatigue signs" state
+  appears after any sustained eye-closure, head-tilt, or possible-yawn alert;
+  "no sustained signs" does not mean the driver is alert. These are visual
+  heuristics and must not be used as a driver-readiness score.
+- Local alerts can be stored in account history and emailed when notifications
+  are enabled and SMTP is configured.
 
-## Pending phases
+## Verification and limitations
 
-- Authentication, user and health profiles, and consent.
-- Devices, device credential management, telemetry and event storage.
-- ESP32/MAX30102 firmware and real hardware validation.
-- Local camera detection and audio warnings.
-- Alert rules, verified recipients, and asynchronous email delivery.
-- History, export, retention/deletion, and deployment.
+- Backend tests cover account security and data isolation, alert-event
+  validation, API behavior, and camera configuration.
+- Frontend production build/type-check is available with `npm run build`.
+- Camera thresholds are experimental, not clinically validated, and need
+  testing across real cameras, lighting, glasses, and individual differences.
+- The current browser-webcam implementation is not production-ready for
+  driving safety, is not a medical device, and cannot determine whether it is
+  safe to drive. Production use would require a dedicated validation program
+  under real vehicle camera placement, day/night and motion conditions,
+  failure-mode testing, and deployment-specific safety review. It must not
+  control vehicle functions.
 
-## Decisions and limitations
+## Planned work
 
-- PyMongo's synchronous client is used consistently for the MongoDB foundation.
-- The API starts when MongoDB is offline and reports `503`/`degraded` from its
-  health endpoint rather than claiming the whole service is ready.
-- No sensor board, breakout pinout, clinical threshold, camera model, or
-  hardware capability is assumed.
-- This is a prototype foundation, not a medical or automotive safety system.
+- IoT device credential management, telemetry integration, ESP32/MAX30102
+  firmware, and hardware validation remain postponed.
+- Production hosting, a unique secret key, operational email credentials, and
+  deployment-specific security configuration must be supplied by the operator.
