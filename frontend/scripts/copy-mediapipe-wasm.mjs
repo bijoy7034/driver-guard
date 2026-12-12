@@ -18,7 +18,6 @@ const publicWasmDirectory = join(
   "mediapipe",
   "wasm",
 );
-
 await mkdir(publicWasmDirectory, { recursive: true });
 for (const asset of ["vision_wasm_internal.js", "vision_wasm_internal.wasm"]) {
   await copyFile(join(packageWasmDirectory, asset), join(publicWasmDirectory, asset));

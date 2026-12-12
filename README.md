@@ -14,7 +14,7 @@ or deleting stored account data. Camera face-mesh, eye-closure, sustained
 head-tilt, possible-yawn analysis, a heuristic attention estimate, and
 visual/audio warnings run locally in the browser; camera frames are not
 uploaded or saved.
-The "possible fatigue signs" state reflects sustained visual cues, not a
+The "possible tiredness signals" state reflects sustained visual cues, not a
 reliable determination of whether a driver is tired.
 The browser-webcam detection is experimental, not a production-ready driving
 safety system, medical device, or certified automotive safety system. It
@@ -109,6 +109,44 @@ Email alerts go only to the verified account email and are sent only when the
 user enables them and a personal or app-wide SMTP sender is configured. The
 live attention estimate is a rule-based visual heuristic, not a validated
 measure of driver attention.
+
+The local vision page also runs the MIT-licensed
+[notgoodkeeper drowsiness CNN](https://huggingface.co/notgoodkeeper/cnn-based-drowsiness-detection)
+in a browser worker and displays its raw 0–1 score. The model and runtime assets
+are downloaded during setup; camera frames remain in the browser and are never
+sent to the model host. This research model was trained on 2,376 webcam images
+with heuristic-generated labels and is not safety-validated. Its original
+background-segmentation pipeline is approximated by a tracked-face crop and
+mask, so its score is experimental, not a probability or diagnosis. It does
+not change the attention estimate, trigger or silence alarms, or control
+vehicle functions. See the [dataset card](https://huggingface.co/datasets/notgoodkeeper/cnn-based-drowsiness-detection-data)
+for its labeling and collection details.
+
+### Optional self-attention image autoencoder
+
+The local vision page can also show a separate image-anomaly result from a
+self-attention autoencoder. It learns to reconstruct class-0 (“alert”)
+examples from the same public MIT dataset, then compares live reconstruction
+error with the 95th-percentile validation error. This measures visual
+unusualness only; it is not a tiredness classification, probability, or
+driving-safety signal. The dataset contains only 2,376 webcam images with
+heuristic-generated labels, so this is a research experiment.
+
+Training is optional and downloads roughly 140 MiB of selected dataset images
+to the ignored `data/face-autoencoder/` directory. From the repository root:
+
+```sh
+python3.11 -m venv .venv-training
+.venv-training/bin/python -m pip install -r training-requirements.txt
+.venv-training/bin/python scripts/download_face_autoencoder_dataset.py
+.venv-training/bin/python scripts/train_face_attention_autoencoder.py
+```
+
+The training command creates ignored ONNX weights and calibration settings in
+`frontend/public/models/`. The webcam image and autoencoder inference remain
+local in the browser; this public dataset is used only during optional
+training. Neither the autoencoder nor its anomaly score changes alerts,
+beeping, or the attention estimate.
 
 ## Accounts and personal data
 

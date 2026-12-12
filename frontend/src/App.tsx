@@ -226,31 +226,29 @@ function App() {
         </div>
         <ThemeToggle theme={theme} onToggle={toggleTheme} />
       </header>
-      <section className="page-heading">
-        <p className="eyebrow">{page === "overview" ? "DASHBOARD" : "DRIVEGUARD"}</p>
-        <h1>
-          {page === "overview"
-            ? "Recent activity"
-            : page === "vision"
-              ? "Local vision monitor"
+      {page !== "vision" && (
+        <section className="page-heading">
+          <p className="eyebrow">{page === "overview" ? "DASHBOARD" : "DRIVEGUARD"}</p>
+          <h1>
+            {page === "overview"
+              ? "Recent activity"
               : page === "health"
                 ? "Health profile"
                 : page === "alerts"
                   ? "Alert history"
                   : "Settings and privacy"}
-        </h1>
-        <p>
-          {page === "overview"
-            ? "Your recent eye-closure, head-tilt, and possible-yawn alerts."
-            : page === "vision"
-              ? "Run camera analysis on this device. Camera access starts only when you choose."
+          </h1>
+          <p>
+            {page === "overview"
+              ? "Your recent eye-closure, head-tilt, and possible-yawn alerts."
               : page === "health"
                 ? "Manage optional health information associated with your account."
                 : page === "alerts"
                   ? "Review camera alerts saved to your account."
                   : "Manage email notifications and your personal data."}
-        </p>
-      </section>
+          </p>
+        </section>
+      )}
 
       {page === "vision" && (
         <VisionPanel

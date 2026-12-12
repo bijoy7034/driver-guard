@@ -5,14 +5,19 @@
 frontend/.env.local
 vision/models/face_landmarker.task
 frontend/public/models/face_landmarker.task
+frontend/public/models/driver_tiredness.onnx
+frontend/public/models/face_attention_autoencoder.onnx
+frontend/public/models/face_attention_autoencoder.json
 frontend/public/mediapipe/wasm/
 frontend/.env.*.local
+data/face-autoencoder/
 
 # Python
 .venv/
 venv/
 ENV/
 .venv311/
+.venv-training/
 __pycache__/
 .pytest_cache/
 .mypy_cache/

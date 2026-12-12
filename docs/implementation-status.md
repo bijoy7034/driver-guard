@@ -30,10 +30,25 @@
 - The monitor shows a live rule-based attention estimate, blink count, eye
   closure duration, possible-yawn count, sustained head-tilt count, session
   alert count, and monitoring duration. Each detected possible yawn subtracts
-  five points from the session estimate. A "possible fatigue signs" state
+  five points from the session estimate. A "possible tiredness signals" state
   appears after any sustained eye-closure, head-tilt, or possible-yawn alert;
   "no sustained signs" does not mean the driver is alert. These are visual
   heuristics and must not be used as a driver-readiness score.
+- An MIT-licensed ONNX research model displays a separate raw 0–1 score from
+  local face crops. Inference runs in a worker and never affects the heuristic
+  score or alarm behavior. The model was trained on 2,376 webcam images with
+  heuristic-generated labels and is not safety-validated; its original
+  segmentation preprocessing is approximated, so the score is experimental,
+  not a probability or diagnosis. Model details:
+  [model card](https://huggingface.co/notgoodkeeper/cnn-based-drowsiness-detection)
+  and [dataset card](https://huggingface.co/datasets/notgoodkeeper/cnn-based-drowsiness-detection-data).
+- An optional self-attention image autoencoder can be trained on the same
+  dataset's heuristic class-0 images. It reports whether live-image
+  reconstruction error exceeds a threshold calibrated on validation images;
+  unusual images are not necessarily tiredness. The dataset downloader,
+  isolated training requirements, and training script are documented in
+  `README.md`. Generated weights are local and ignored by Git. This score is
+  experimental and does not affect alerts or attention.
 - Local alerts can be stored in account history and emailed when notifications
   are enabled and SMTP is configured.
 
