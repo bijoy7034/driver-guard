@@ -78,7 +78,7 @@ function initializeAutoencoder(): Promise<void> {
     autoencoderPromise = (async () => {
       try {
         const configResponse = await fetch(
-          "/models/face_attention_autoencoder.json",
+          "/models/face_attention_autoencoder_large.json",
         );
         if (configResponse.status === 404) {
           autoencoderStatus = "unavailable";
@@ -100,7 +100,7 @@ function initializeAutoencoder(): Promise<void> {
         }
 
         const modelResponse = await fetch(
-          "/models/face_attention_autoencoder.onnx",
+          "/models/face_attention_autoencoder_large.onnx",
         );
         if (modelResponse.status === 404) {
           throw new Error(

@@ -139,6 +139,7 @@ def test_vision_config_returns_analysis_thresholds(
 
     assert response.status_code == 200
     assert response.json()["ear_closed_threshold"] == 0.20
+    assert response.json()["blink_max_duration_seconds"] == 0.5
     assert response.json()["prolonged_closure_seconds"] == 2.0
     assert response.json()["head_tilt_threshold_degrees"] == 25.0
     assert response.json()["sustained_tilt_seconds"] == 2.0

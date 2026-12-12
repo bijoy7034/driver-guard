@@ -1708,6 +1708,188 @@
   font-variant-numeric: tabular-nums;
 }
 
+.evaluation-toggle,
+.evaluation-condition-fields,
+.evaluation-marker {
+  grid-column: 1 / -1;
+}
+
+.evaluation-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #52666b;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.evaluation-toggle input {
+  accent-color: #147d70;
+}
+
+.evaluation-condition-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  padding: 10px;
+  background: #f5f8f8;
+  border: 1px solid #e6ecec;
+  border-radius: 7px;
+}
+
+.evaluation-condition-fields label {
+  display: grid;
+  gap: 4px;
+  color: #65777c;
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.evaluation-condition-fields select {
+  min-height: 32px;
+  padding: 0 8px;
+  color: #30464b;
+  background: #fff;
+  border: 1px solid #dfe6e6;
+  border-radius: 6px;
+  font: inherit;
+}
+
+.evaluation-condition-fields p {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: #718087;
+  font-size: 9px;
+  line-height: 1.45;
+}
+
+.evaluation-marker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.evaluation-marker button,
+.evaluation-export {
+  min-height: 32px;
+  padding: 0 10px;
+  color: #136b60;
+  background: #e9f6f2;
+  border: 1px solid #cce9df;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.evaluation-marker button.evaluation-end {
+  color: #925458;
+  background: #fff0f0;
+  border-color: #edc9ca;
+}
+
+.evaluation-marker button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.evaluation-marker span {
+  color: #718087;
+  font-size: 9px;
+}
+
+.evaluation-results {
+  display: grid;
+  gap: 11px;
+  margin-top: 14px;
+  padding: 13px;
+  background: #f8faf9;
+  border: 1px solid #e6ecec;
+  border-radius: 9px;
+}
+
+.evaluation-results-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.evaluation-results-header h3 {
+  margin: 0;
+  color: #29444a;
+  font-size: 12px;
+}
+
+.evaluation-results-header p,
+.evaluation-disclaimer {
+  margin: 4px 0 0;
+  color: #718087;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.evaluation-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.evaluation-summary-grid > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px;
+  background: #fff;
+  border: 1px solid #e8eded;
+  border-radius: 6px;
+}
+
+.evaluation-summary-grid span {
+  color: #718087;
+  font-size: 9px;
+}
+
+.evaluation-summary-grid strong {
+  color: #24424a;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.evaluation-disclaimer {
+  margin: 0;
+}
+
+.evaluation-table-wrap {
+  overflow-x: auto;
+}
+
+.evaluation-table {
+  width: 100%;
+  min-width: 760px;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.evaluation-table th,
+.evaluation-table td {
+  padding: 7px 8px;
+  border-bottom: 1px solid #e7ecec;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.evaluation-table th {
+  color: #718087;
+  font-weight: 650;
+}
+
+.evaluation-table td {
+  color: #334b50;
+}
+
 .smtp-settings-form {
   display: grid;
   gap: 12px;
@@ -1768,6 +1950,15 @@
 @media (max-width: 620px) {
   .vision-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .evaluation-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .evaluation-results-header {
+    flex-direction: column;
+  }
+  .evaluation-condition-fields {
+    grid-template-columns: 1fr;
   }
   .smtp-settings-grid {
     grid-template-columns: 1fr;
@@ -1861,6 +2052,8 @@
 
 :root[data-theme="dark"] .vision-reading,
 :root[data-theme="dark"] .vision-metric,
+:root[data-theme="dark"] .evaluation-condition-fields,
+:root[data-theme="dark"] .evaluation-results,
 :root[data-theme="dark"] .event-list li,
 :root[data-theme="dark"] .account-summary,
 :root[data-theme="dark"] .chart-period,
@@ -1870,8 +2063,18 @@
   border-color: #363b3e;
 }
 
+:root[data-theme="dark"] .evaluation-summary-grid > div,
+:root[data-theme="dark"] .evaluation-condition-fields select {
+  color: #a8b8bc;
+  background: #222528;
+  border-color: #363b3e;
+}
+
 :root[data-theme="dark"] .vision-reading strong,
 :root[data-theme="dark"] .vision-metric strong,
+:root[data-theme="dark"] .evaluation-results-header h3,
+:root[data-theme="dark"] .evaluation-summary-grid strong,
+:root[data-theme="dark"] .evaluation-table td,
 :root[data-theme="dark"] .event-list strong,
 :root[data-theme="dark"] .account-summary strong,
 :root[data-theme="dark"] .type-count-list strong,
@@ -1881,6 +2084,14 @@
 
 :root[data-theme="dark"] .vision-message,
 :root[data-theme="dark"] .vision-metric span,
+:root[data-theme="dark"] .evaluation-toggle,
+:root[data-theme="dark"] .evaluation-condition-fields label,
+:root[data-theme="dark"] .evaluation-condition-fields p,
+:root[data-theme="dark"] .evaluation-marker span,
+:root[data-theme="dark"] .evaluation-results-header p,
+:root[data-theme="dark"] .evaluation-disclaimer,
+:root[data-theme="dark"] .evaluation-summary-grid span,
+:root[data-theme="dark"] .evaluation-table th,
 :root[data-theme="dark"] .event-list span,
 :root[data-theme="dark"] .account-summary > div > span,
 :root[data-theme="dark"] .chart-legend li,
@@ -1898,6 +2109,24 @@
 
 :root[data-theme="dark"] .analysis-state {
   color: #73d9bd;
+}
+
+:root[data-theme="dark"] .evaluation-marker button,
+:root[data-theme="dark"] .evaluation-export {
+  color: #9ce5d2;
+  background: #183a34;
+  border-color: #2b6256;
+}
+
+:root[data-theme="dark"] .evaluation-marker button.evaluation-end {
+  color: #ffb1b5;
+  background: #3a2024;
+  border-color: #73363d;
+}
+
+:root[data-theme="dark"] .evaluation-table th,
+:root[data-theme="dark"] .evaluation-table td {
+  border-color: #363b3e;
 }
 
 :root[data-theme="dark"] .vision-alert,

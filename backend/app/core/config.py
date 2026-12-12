@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     smtp_sender_email: str | None = None
     smtp_use_tls: bool = True
     vision_ear_closed_threshold: float = Field(default=0.20, gt=0, lt=1)
+    vision_blink_max_duration_seconds: float = Field(default=0.5, gt=0.08, le=2)
     vision_prolonged_closure_seconds: float = Field(default=2.0, gt=0, le=10)
     vision_head_tilt_threshold_degrees: float = Field(default=25.0, gt=0, le=90)
     vision_sustained_tilt_seconds: float = Field(default=2.0, gt=0, le=10)

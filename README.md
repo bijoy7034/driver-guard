@@ -105,6 +105,25 @@ mistaking missing data for normal operation.
 The closure, head-tilt, and mouth-opening thresholds are configurable via the
 `VISION_*` variables in `.env`; they are experimental and not clinically
 validated. If signed in, detected alerts are stored in that account's history.
+The live metrics also show average blink-like closure duration and PERCLOS
+(closed-eye time over up to 60 seconds of face-detected samples). These
+measurements are experimental and do not independently trigger an alarm.
+
+For controlled validation while parked, enable **local observer evaluation**
+before starting the camera, choose lighting and eyewear conditions, and
+manually mark each observed drowsy interval. Unmarked time is treated as
+non-drowsy. The
+results compare prolonged-eye-closure and sustained-yawn alerts with those
+labels, reporting missed events, false alerts per negative-labeled hour, and
+mean detection delay, grouped by condition and threshold profile. The observer
+labels, timestamps, conditions, thresholds, and alert events are stored only
+in browser local storage; camera frames are never saved. Evaluation requires
+complete observer labels and is not safety validation. Export the session
+records as JSON to review or analyze them elsewhere.
+
+To compare thresholds, change the relevant `VISION_*` values in `.env`, restart
+the API, and repeat the same controlled conditions. Each session records the
+thresholds it used so results from different settings can be compared.
 Email alerts go only to the verified account email and are sent only when the
 user enables them and a personal or app-wide SMTP sender is configured. The
 live attention estimate is a rule-based visual heuristic, not a validated
@@ -131,6 +150,9 @@ error with the 95th-percentile validation error. This measures visual
 unusualness only; it is not a tiredness classification, probability, or
 driving-safety signal. The dataset contains only 2,376 webcam images with
 heuristic-generated labels, so this is a research experiment.
+On the held-out heuristic labels, the wider model flagged 24.0% of
+nonzero-class images and 6.3% of class-0 images. These are dataset-specific
+experimental results, not real-world tiredness or safety metrics.
 
 Training is optional and downloads roughly 140 MiB of selected dataset images
 to the ignored `data/face-autoencoder/` directory. From the repository root:
@@ -139,14 +161,24 @@ to the ignored `data/face-autoencoder/` directory. From the repository root:
 python3.11 -m venv .venv-training
 .venv-training/bin/python -m pip install -r training-requirements.txt
 .venv-training/bin/python scripts/download_face_autoencoder_dataset.py
-.venv-training/bin/python scripts/train_face_attention_autoencoder.py
+.venv-training/bin/python scripts/train_face_attention_autoencoder.py --model-size large
 ```
 
 The training command creates ignored ONNX weights and calibration settings in
-`frontend/public/models/`. The webcam image and autoencoder inference remain
-local in the browser; this public dataset is used only during optional
-training. Neither the autoencoder nor its anomaly score changes alerts,
-beeping, or the attention estimate.
+`frontend/public/models/`. The app uses the wider model variant. The webcam
+image and autoencoder inference remain local in the browser; this public
+dataset is used only during optional training. Neither the autoencoder nor its
+anomaly score changes alerts, beeping, or the attention estimate.
+
+To train the compact baseline instead, run:
+
+```sh
+.venv-training/bin/python scripts/train_face_attention_autoencoder.py --model-size small
+```
+
+It writes separate compact-model files and does not change the app's selected
+large model. Larger size does not imply better results; both variants remain
+research experiments, not tiredness or driving-safety measures.
 
 ## Accounts and personal data
 

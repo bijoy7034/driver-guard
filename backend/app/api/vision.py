@@ -31,6 +31,7 @@ class VisionFrameResponse(BaseModel):
 
 class VisionConfigResponse(BaseModel):
     ear_closed_threshold: float
+    blink_max_duration_seconds: float
     prolonged_closure_seconds: float
     head_tilt_threshold_degrees: float
     sustained_tilt_seconds: float
@@ -65,6 +66,7 @@ def get_vision_config(request: Request) -> VisionConfigResponse:
     settings = get_settings()
     return VisionConfigResponse(
         ear_closed_threshold=settings.vision_ear_closed_threshold,
+        blink_max_duration_seconds=settings.vision_blink_max_duration_seconds,
         prolonged_closure_seconds=settings.vision_prolonged_closure_seconds,
         head_tilt_threshold_degrees=settings.vision_head_tilt_threshold_degrees,
         sustained_tilt_seconds=settings.vision_sustained_tilt_seconds,

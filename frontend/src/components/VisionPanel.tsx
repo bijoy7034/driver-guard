@@ -9,11 +9,24 @@ import {
 import {
   fetchVisionConfig,
   type VisionAlert,
+  type VisionConfig,
 } from "../services/vision";
 import {
   saveAlertEvent,
   type AlertEvent,
 } from "../services/account";
+import {
+  calculatePerclos,
+  EVALUATION_STORAGE_KEY,
+  PERCLOS_WINDOW_MS,
+  parseEvaluationSessions,
+  summarizeEvaluationSessions,
+  type EvaluationConditions,
+  type EvaluationSession,
+  type EvaluationThresholds,
+  type EyeSampleState,
+  type EyeStateSample,
+} from "../services/visionEvaluation";
 
 type VisionPanelProps = {
   onClose: () => void;
@@ -58,7 +71,9 @@ type AutoencoderStatus =
 
 type VisionMetrics = {
   blink_count: number;
+  average_blink_duration_ms: number | null;
   eye_closure_seconds: number;
+  perclos_percent: number | null;
   yawn_count: number;
   head_tilt_alerts: number;
   alert_count: number;
@@ -67,7 +82,9 @@ type VisionMetrics = {
 
 const EMPTY_METRICS: VisionMetrics = {
   blink_count: 0,
+  average_blink_duration_ms: null,
   eye_closure_seconds: 0,
+  perclos_percent: null,
   yawn_count: 0,
   head_tilt_alerts: 0,
   alert_count: 0,
@@ -84,6 +101,43 @@ const FACE_OVAL_INDICES = [
 ] as const;
 const SESSION_YAWN_PENALTY_POINTS = 5;
 const MODEL_INFERENCE_INTERVAL_MS = 3000;
+const BLINK_MIN_DURATION_MS = 80;
+
+type EvaluationCapture = {
+  startedAt: number;
+  conditions: EvaluationConditions;
+  thresholds: EvaluationThresholds | null;
+  groundTruthEvents: Array<{ startMs: number; endMs: number }>;
+  detections: Array<{
+    atMs: number;
+    eventType: VisionAlert["event_type"];
+  }>;
+  activeGroundTruthStartMs: number | null;
+};
+
+function evaluationThresholds(config: VisionConfig): EvaluationThresholds {
+  return {
+    earClosedThreshold: config.ear_closed_threshold,
+    blinkMaxDurationSeconds: config.blink_max_duration_seconds,
+    prolongedClosureSeconds: config.prolonged_closure_seconds,
+    mouthOpenThreshold: config.mouth_open_threshold,
+    yawnSustainedSeconds: config.yawn_sustained_seconds,
+    headTiltThresholdDegrees: config.head_tilt_threshold_degrees,
+    sustainedTiltSeconds: config.sustained_tilt_seconds,
+  };
+}
+
+function isEvaluationLighting(
+  value: string,
+): value is EvaluationConditions["lighting"] {
+  return value === "bright" || value === "normal" || value === "dim";
+}
+
+function isEvaluationEyewear(
+  value: string,
+): value is EvaluationConditions["eyewear"] {
+  return value === "none" || value === "glasses" || value === "sunglasses";
+}
 
 function describeCameraError(error: unknown): string {
   if (error instanceof DOMException) {
@@ -169,10 +223,15 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
   const alarmStartedAtRef = useRef<number | null>(null);
   const sessionStartedAtRef = useRef<number | null>(null);
   const blinkCountRef = useRef(0);
+  const blinkDurationTotalMsRef = useRef(0);
   const eyeClosureTotalMsRef = useRef(0);
   const yawnCountRef = useRef(0);
   const tiltAlertCountRef = useRef(0);
   const alertCountRef = useRef(0);
+  const visionConfigRef = useRef<VisionConfig | null>(null);
+  const evaluationCaptureRef = useRef<EvaluationCapture | null>(null);
+  const evaluationConditionsRef = useRef<EvaluationConditions | null>(null);
+  const evaluationSessionsRef = useRef<EvaluationSession[]>([]);
   const [cameraActive, setCameraActive] = useState(false);
   const [alarmActive, setAlarmActive] = useState(false);
   const [result, setResult] = useState<VisionReadings | null>(null);
@@ -194,6 +253,120 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
     number | null
   >(null);
   const [autoencoderError, setAutoencoderError] = useState<string | null>(null);
+  const [evaluationMode, setEvaluationMode] = useState(false);
+  const [evaluationLighting, setEvaluationLighting] =
+    useState<EvaluationConditions["lighting"]>("normal");
+  const [evaluationEyewear, setEvaluationEyewear] =
+    useState<EvaluationConditions["eyewear"]>("none");
+  const [groundTruthActive, setGroundTruthActive] = useState(false);
+  const [evaluationSessions, setEvaluationSessions] = useState<
+    EvaluationSession[]
+  >([]);
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(EVALUATION_STORAGE_KEY);
+      if (!stored) return;
+      const loadedSessions = parseEvaluationSessions(stored);
+      evaluationSessionsRef.current = loadedSessions;
+      setEvaluationSessions(loadedSessions);
+    } catch (storageError) {
+      setEventNotice(
+        `Local evaluation history could not be loaded: ${describeError(storageError)}`,
+      );
+    }
+  }, []);
+
+  function finishEvaluationCapture(): void {
+    const capture = evaluationCaptureRef.current;
+    if (!capture) return;
+
+    const durationMs = Math.max(0, performance.now() - capture.startedAt);
+    const groundTruthEvents = [...capture.groundTruthEvents];
+    if (
+      capture.activeGroundTruthStartMs !== null &&
+      durationMs > capture.activeGroundTruthStartMs
+    ) {
+      groundTruthEvents.push({
+        startMs: capture.activeGroundTruthStartMs,
+        endMs: durationMs,
+      });
+    }
+
+    evaluationCaptureRef.current = null;
+    setGroundTruthActive(false);
+    if (durationMs <= 0) {
+      setEventNotice("Evaluation session was too short to save.");
+      return;
+    }
+
+    const session: EvaluationSession = {
+      id: crypto.randomUUID(),
+      completedAt: new Date().toISOString(),
+      durationMs,
+      conditions: capture.conditions,
+      thresholds: capture.thresholds,
+      groundTruthEvents,
+      detections: capture.detections,
+    };
+    const updatedSessions = [...evaluationSessionsRef.current, session];
+    evaluationSessionsRef.current = updatedSessions;
+    setEvaluationSessions(updatedSessions);
+
+    try {
+      window.localStorage.setItem(
+        EVALUATION_STORAGE_KEY,
+        JSON.stringify(updatedSessions),
+      );
+      setEventNotice(
+        "Evaluation labels and event timestamps were saved locally; camera frames were not saved.",
+      );
+    } catch (storageError) {
+      setEventNotice(
+        `Evaluation results are visible for this page, but could not be stored locally: ${describeError(storageError)}`,
+      );
+    }
+  }
+
+  function toggleGroundTruthEvent(): void {
+    const capture = evaluationCaptureRef.current;
+    if (!capture) return;
+
+    const atMs = Math.max(0, performance.now() - capture.startedAt);
+    if (capture.activeGroundTruthStartMs === null) {
+      capture.activeGroundTruthStartMs = atMs;
+      setGroundTruthActive(true);
+      setEventNotice(
+        "Observer label started. Mark the end when the observed drowsy behavior ends.",
+      );
+      return;
+    }
+
+    if (atMs <= capture.activeGroundTruthStartMs) {
+      setEventNotice("The labeled interval must have a positive duration.");
+      return;
+    }
+    capture.groundTruthEvents.push({
+      startMs: capture.activeGroundTruthStartMs,
+      endMs: atMs,
+    });
+    capture.activeGroundTruthStartMs = null;
+    setGroundTruthActive(false);
+    setEventNotice("Observer label ended.");
+  }
+
+  function exportEvaluationSessions(): void {
+    const exportFile = new Blob(
+      [JSON.stringify(evaluationSessions, null, 2)],
+      { type: "application/json" },
+    );
+    const downloadUrl = URL.createObjectURL(exportFile);
+    const link = document.createElement("a");
+    link.href = downloadUrl;
+    link.download = "driveguard-vision-evaluation.json";
+    link.click();
+    URL.revokeObjectURL(downloadUrl);
+  }
 
   useEffect(() => {
     if (!alarmActive) return;
@@ -246,6 +419,17 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
     let tiltAlertSent = false;
     let yawnSince: number | null = null;
     let yawnAlertSent = false;
+    const eyeSamples: EyeStateSample[] = [];
+
+    function recordEyeSample(atMs: number, state: EyeSampleState): void {
+      eyeSamples.push({ atMs, state });
+      const cutoff = atMs - PERCLOS_WINDOW_MS;
+      while (eyeSamples.length > 1) {
+        const secondSample = eyeSamples[1];
+        if (!secondSample || secondSample.atMs > cutoff) break;
+        eyeSamples.shift();
+      }
+    }
 
     try {
       modelWorker = new Worker(
@@ -389,6 +573,10 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
           fetchVisionConfig(controller.signal),
           FilesetResolver.forVisionTasks("/mediapipe/wasm"),
         ]);
+        visionConfigRef.current = config;
+        if (evaluationCaptureRef.current) {
+          evaluationCaptureRef.current.thresholds = evaluationThresholds(config);
+        }
         landmarker = await FaceLandmarker.createFromOptions(fileset, {
           baseOptions: {
             modelAssetPath: "/models/face_landmarker.task",
@@ -438,6 +626,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
               const landmarks =
                 landmarker?.detectForVideo(video, timestamp).faceLandmarks[0];
               if (!landmarks) {
+                recordEyeSample(timestamp, "unknown");
                 if (eyesClosedSince !== null) {
                   eyeClosureTotalMsRef.current += Math.max(
                     0,
@@ -471,9 +660,15 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
                   });
                   setMetrics({
                     blink_count: blinkCountRef.current,
+                    average_blink_duration_ms:
+                      blinkCountRef.current > 0
+                        ? blinkDurationTotalMsRef.current /
+                          blinkCountRef.current
+                        : null,
                     eye_closure_seconds: Number(
                       (eyeClosureTotalMsRef.current / 1000).toFixed(1),
                     ),
+                    perclos_percent: calculatePerclos(eyeSamples, timestamp),
                     yawn_count: yawnCountRef.current,
                     head_tilt_alerts: tiltAlertCountRef.current,
                     alert_count: alertCountRef.current,
@@ -495,6 +690,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
                 const mouthIsOpen = mouthRatio >= config.mouth_open_threshold;
                 const eyeState =
                   eyeRatio < config.ear_closed_threshold ? "closed" : "open";
+                recordEyeSample(timestamp, eyeState);
                 const nextAlerts: VisionAlert[] = [];
 
                 if (eyeState === "open") {
@@ -502,11 +698,12 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
                     const closureDuration = Math.max(0, timestamp - eyesClosedSince);
                     eyeClosureTotalMsRef.current += closureDuration;
                     if (
-                      closureDuration >= 80 &&
-                      closureDuration <
-                        config.prolonged_closure_seconds * 1000
+                      closureDuration >= BLINK_MIN_DURATION_MS &&
+                      closureDuration <=
+                        config.blink_max_duration_seconds * 1000
                     ) {
                       blinkCountRef.current += 1;
+                      blinkDurationTotalMsRef.current += closureDuration;
                     }
                   }
                   eyesClosedSince = null;
@@ -583,6 +780,13 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
 
                 for (const nextAlert of nextAlerts) {
                   alertCountRef.current += 1;
+                  const evaluationCapture = evaluationCaptureRef.current;
+                  if (evaluationCapture) {
+                    evaluationCapture.detections.push({
+                      atMs: Math.max(0, timestamp - evaluationCapture.startedAt),
+                      eventType: nextAlert.event_type,
+                    });
+                  }
                   setAlert(nextAlert);
                   void saveAlertEvent(nextAlert)
                     .then((savedEvent) => {
@@ -664,12 +868,18 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
                   });
                   setMetrics({
                     blink_count: blinkCountRef.current,
+                    average_blink_duration_ms:
+                      blinkCountRef.current > 0
+                        ? blinkDurationTotalMsRef.current /
+                          blinkCountRef.current
+                        : null,
                     eye_closure_seconds: Number(
                       (
                         (eyeClosureTotalMsRef.current + closedDurationMs) /
                         1000
                       ).toFixed(1),
                     ),
+                    perclos_percent: calculatePerclos(eyeSamples, timestamp),
                     yawn_count: yawnCountRef.current,
                     head_tilt_alerts: tiltAlertCountRef.current,
                     alert_count: alertCountRef.current,
@@ -698,6 +908,17 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
         }
 
         setMeshError(null);
+        const evaluationConditions = evaluationConditionsRef.current;
+        if (evaluationConditions) {
+          evaluationCaptureRef.current = {
+            startedAt: performance.now(),
+            conditions: evaluationConditions,
+            thresholds: evaluationThresholds(config),
+            groundTruthEvents: [],
+            detections: [],
+            activeGroundTruthStartMs: null,
+          };
+        }
         setIsAnalyzing(true);
         animationFrame = window.requestAnimationFrame(drawNextFrame);
       } catch (analysisError) {
@@ -724,6 +945,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
 
   useEffect(
     () => () => {
+      finishEvaluationCapture();
       streamRef.current?.getTracks().forEach((track) => track.stop());
       void audioContextRef.current?.close();
     },
@@ -739,6 +961,10 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
     setModelStatus("idle");
     setModelScore(null);
     setModelError(null);
+    visionConfigRef.current = null;
+    evaluationCaptureRef.current = null;
+    evaluationConditionsRef.current = null;
+    setGroundTruthActive(false);
     setAutoencoderStatus("idle");
     setReconstructionError(null);
     setAutoencoderThreshold(null);
@@ -748,6 +974,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
     drowsyRef.current = false;
     sessionStartedAtRef.current = Date.now();
     blinkCountRef.current = 0;
+    blinkDurationTotalMsRef.current = 0;
     eyeClosureTotalMsRef.current = 0;
     yawnCountRef.current = 0;
     tiltAlertCountRef.current = 0;
@@ -766,6 +993,12 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
         video: { width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false,
       });
+      if (evaluationMode) {
+        evaluationConditionsRef.current = {
+          lighting: evaluationLighting,
+          eyewear: evaluationEyewear,
+        };
+      }
       setCameraActive(true);
     } catch (cameraError) {
       setError(describeCameraError(cameraError));
@@ -792,6 +1025,8 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
     alarmStartedAtRef.current = null;
     setMeshError(null);
     drowsyRef.current = false;
+    finishEvaluationCapture();
+    evaluationConditionsRef.current = null;
     await audioContextRef.current?.close();
     audioContextRef.current = null;
   }
@@ -800,6 +1035,8 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
     if (cameraActive) await stopCamera();
     onClose();
   }
+
+  const evaluationSummary = summarizeEvaluationSessions(evaluationSessions);
 
   return (
     <section className="vision-panel" aria-labelledby="vision-panel-title">
@@ -915,7 +1152,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
             }`}
           >
             <span>
-                <strong>Self-attention image anomaly</strong>
+                <strong>Large self-attention image anomaly</strong>
                 <small>
                   {autoencoderStatus === "loading"
                     ? "Loading local autoencoder…"
@@ -988,6 +1225,73 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
             </div>
           )}
           <div className="vision-controls">
+            {!cameraActive && (
+              <label className="evaluation-toggle">
+                <input
+                  type="checkbox"
+                  checked={evaluationMode}
+                  onChange={(event) => setEvaluationMode(event.target.checked)}
+                />
+                <span>Enable local observer evaluation</span>
+              </label>
+            )}
+            {evaluationMode && !cameraActive && (
+              <div className="evaluation-condition-fields">
+                <label>
+                  Lighting condition
+                  <select
+                    value={evaluationLighting}
+                    onChange={(event) => {
+                      if (isEvaluationLighting(event.currentTarget.value)) {
+                        setEvaluationLighting(event.currentTarget.value);
+                      }
+                    }}
+                  >
+                    <option value="bright">Bright</option>
+                    <option value="normal">Normal</option>
+                    <option value="dim">Dim</option>
+                  </select>
+                </label>
+                <label>
+                  Eyewear
+                  <select
+                    value={evaluationEyewear}
+                    onChange={(event) => {
+                      if (isEvaluationEyewear(event.currentTarget.value)) {
+                        setEvaluationEyewear(event.currentTarget.value);
+                      }
+                    }}
+                  >
+                    <option value="none">None</option>
+                    <option value="glasses">Clear glasses</option>
+                    <option value="sunglasses">Sunglasses</option>
+                  </select>
+                </label>
+                <p>
+                  Mark every observed drowsy interval during a controlled test.
+                  Unmarked time is counted as non-drowsy. Test only while
+                  parked; do not use this to assess driving readiness.
+                </p>
+              </div>
+            )}
+            {evaluationMode && cameraActive && (
+              <div className="evaluation-marker">
+                <button
+                  className={groundTruthActive ? "evaluation-end" : "evaluation-start"}
+                  onClick={toggleGroundTruthEvent}
+                  disabled={!isAnalyzing || !evaluationCaptureRef.current}
+                >
+                  {groundTruthActive
+                    ? "End observed drowsy interval"
+                    : "Mark observed drowsiness"}
+                </button>
+                <span>
+                  {isAnalyzing
+                    ? "Observer labels and detector alerts stay in this browser."
+                    : "Waiting for local analysis before evaluation starts."}
+                </span>
+              </div>
+            )}
             {!cameraActive ? (
               <button className="primary-button" onClick={() => void startCamera()}>
                     <Camera size={16} /> Allow camera and start monitoring
@@ -1010,6 +1314,22 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
         <div className="vision-metric">
           <span>Blinks</span>
           <strong>{metrics.blink_count}</strong>
+        </div>
+        <div className="vision-metric">
+          <span>Average blink</span>
+          <strong>
+            {metrics.average_blink_duration_ms === null
+              ? "—"
+              : `${metrics.average_blink_duration_ms.toFixed(0)} ms`}
+          </strong>
+        </div>
+        <div className="vision-metric">
+          <span>PERCLOS · up to 60 s</span>
+          <strong>
+            {metrics.perclos_percent === null
+              ? "—"
+              : `${metrics.perclos_percent.toFixed(1)}%`}
+          </strong>
         </div>
         <div className="vision-metric">
           <span>Eyes closed</span>
@@ -1035,6 +1355,99 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
           </strong>
         </div>
       </div>
+
+      {evaluationSessions.length > 0 && (
+        <section
+          className="evaluation-results"
+          aria-labelledby="evaluation-results-title"
+        >
+          <div className="evaluation-results-header">
+            <div>
+              <h3 id="evaluation-results-title">Observer evaluation results</h3>
+              <p>
+                Local-only session labels. Eye-closure and yawn alerts are
+                matched to observed events; head-tilt alerts are excluded.
+              </p>
+            </div>
+            <button
+              className="evaluation-export"
+              onClick={exportEvaluationSessions}
+            >
+              Export evaluation JSON
+            </button>
+          </div>
+          <div className="evaluation-summary-grid">
+            <div>
+              <span>Observed events</span>
+              <strong>{evaluationSummary.overall.actualEvents}</strong>
+            </div>
+            <div>
+              <span>Missed events</span>
+              <strong>{evaluationSummary.overall.missedEvents}</strong>
+            </div>
+            <div>
+              <span>False alerts / hour</span>
+              <strong>
+                {evaluationSummary.overall.falseAlarmsPerHour === null
+                  ? "—"
+                  : evaluationSummary.overall.falseAlarmsPerHour.toFixed(2)}
+              </strong>
+            </div>
+            <div>
+              <span>Mean detection delay</span>
+              <strong>
+                {evaluationSummary.overall.meanDetectionDelaySeconds === null
+                  ? "—"
+                  : `${evaluationSummary.overall.meanDetectionDelaySeconds.toFixed(1)} s`}
+              </strong>
+            </div>
+          </div>
+          <p className="evaluation-disclaimer">
+            False alerts are calculated per hour of observer-labeled
+            non-drowsy time. Detection delay starts at the observer’s manual
+            event marker. These results depend on complete, accurate observer
+            labels and are not safety validation.
+          </p>
+          {evaluationSummary.byCondition.length > 0 && (
+            <div className="evaluation-table-wrap">
+              <table className="evaluation-table">
+                <thead>
+                  <tr>
+                    <th>Lighting · eyewear</th>
+                    <th>Sessions</th>
+                    <th>Detected / events</th>
+                    <th>Missed</th>
+                    <th>False alerts / hour</th>
+                    <th>Mean delay</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {evaluationSummary.byCondition.map(({ label, stats }) => (
+                    <tr key={label}>
+                      <td>{label}</td>
+                      <td>{stats.sessions}</td>
+                      <td>
+                        {stats.detectedEvents} / {stats.actualEvents}
+                      </td>
+                      <td>{stats.missedEvents}</td>
+                      <td>
+                        {stats.falseAlarmsPerHour === null
+                          ? "—"
+                          : stats.falseAlarmsPerHour.toFixed(2)}
+                      </td>
+                      <td>
+                        {stats.meanDetectionDelaySeconds === null
+                          ? "—"
+                          : `${stats.meanDetectionDelaySeconds.toFixed(1)} s`}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
 
       {cameraActive && (
         <p className="vision-caution">

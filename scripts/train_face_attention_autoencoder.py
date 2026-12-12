@@ -5,6 +5,7 @@ import json
 import os
 import random
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 import torch
@@ -16,20 +17,7 @@ DATASET_REVISION = "fc26c718cf15a95a5dcace155b1310ba1e8c368a"
 INPUT_SIZE = 64
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATA_ROOT = PROJECT_ROOT / "data" / "face-autoencoder"
-OUTPUT_MODEL = (
-    PROJECT_ROOT
-    / "frontend"
-    / "public"
-    / "models"
-    / "face_attention_autoencoder.onnx"
-)
-OUTPUT_CONFIG = (
-    PROJECT_ROOT
-    / "frontend"
-    / "public"
-    / "models"
-    / "face_attention_autoencoder.json"
-)
+ModelSize = Literal["small", "large"]
 
 
 class FaceImageDataset(Dataset[tuple[Tensor, int]]):
@@ -95,26 +83,33 @@ class SelfAttentionBlock(nn.Module):
 
 
 class SelfAttentionAutoencoder(nn.Module):
-    def __init__(self) -> None:
+    def __init__(self, model_size: ModelSize = "small") -> None:
         super().__init__()
+        channels = (16, 32, 64) if model_size == "small" else (32, 64, 128)
         self.encoder = nn.Sequential(
-            nn.Conv2d(1, 16, kernel_size=3, padding=1),
+            nn.Conv2d(1, channels[0], kernel_size=3, padding=1),
             nn.GELU(),
             nn.AvgPool2d(2),
-            nn.Conv2d(16, 32, kernel_size=3, padding=1),
+            nn.Conv2d(channels[0], channels[1], kernel_size=3, padding=1),
             nn.GELU(),
             nn.AvgPool2d(2),
-            nn.Conv2d(32, 64, kernel_size=3, padding=1),
+            nn.Conv2d(channels[1], channels[2], kernel_size=3, padding=1),
             nn.GELU(),
             nn.AvgPool2d(2),
         )
-        self.attention = SelfAttentionBlock()
+        self.attention = SelfAttentionBlock(dimension=channels[2])
         self.decoder = nn.Sequential(
-            nn.ConvTranspose2d(64, 32, kernel_size=4, stride=2, padding=1),
+            nn.ConvTranspose2d(
+                channels[2], channels[1], kernel_size=4, stride=2, padding=1
+            ),
             nn.GELU(),
-            nn.ConvTranspose2d(32, 16, kernel_size=4, stride=2, padding=1),
+            nn.ConvTranspose2d(
+                channels[1], channels[0], kernel_size=4, stride=2, padding=1
+            ),
             nn.GELU(),
-            nn.ConvTranspose2d(16, 1, kernel_size=4, stride=2, padding=1),
+            nn.ConvTranspose2d(
+                channels[0], 1, kernel_size=4, stride=2, padding=1
+            ),
             nn.Sigmoid(),
         )
 
@@ -147,12 +142,25 @@ def reconstruction_errors(
     return np.concatenate(errors), np.concatenate(labels)
 
 
+def output_paths(model_size: ModelSize) -> tuple[Path, Path]:
+    model_directory = PROJECT_ROOT / "frontend" / "public" / "models"
+    suffix = "" if model_size == "small" else "_large"
+    stem = f"face_attention_autoencoder{suffix}"
+    return model_directory / f"{stem}.onnx", model_directory / f"{stem}.json"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Train a normal-face self-attention autoencoder for research."
     )
     parser.add_argument("--epochs", type=int, default=20)
     parser.add_argument("--batch-size", type=int, default=32)
+    parser.add_argument(
+        "--model-size",
+        choices=("small", "large"),
+        default="large",
+        help="Train the wider app model or compact experimental baseline.",
+    )
     args = parser.parse_args()
     if args.epochs < 1 or args.batch_size < 1:
         parser.error("--epochs and --batch-size must be positive.")
@@ -187,7 +195,8 @@ def main() -> None:
         num_workers=0,
     )
 
-    model = SelfAttentionAutoencoder().to(device)
+    model_size: ModelSize = args.model_size
+    model = SelfAttentionAutoencoder(model_size).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
     best_validation_loss = float("inf")
     best_state: dict[str, Tensor] | None = None
@@ -245,22 +254,23 @@ def main() -> None:
         "These are not real-world tiredness metrics."
     )
 
-    OUTPUT_MODEL.parent.mkdir(parents=True, exist_ok=True)
+    output_model, output_config = output_paths(model_size)
+    output_model.parent.mkdir(parents=True, exist_ok=True)
     model.cpu().eval()
     dummy_image = torch.zeros(1, 1, INPUT_SIZE, INPUT_SIZE)
     torch.onnx.export(
         model,
         dummy_image,
-        OUTPUT_MODEL,
+        output_model,
         input_names=["face"],
         output_names=["reconstruction"],
         opset_version=17,
         dynamo=False,
     )
-    OUTPUT_CONFIG.write_text(
+    output_config.write_text(
         json.dumps(
             {
-                "architecture": "conv-self-attention-autoencoder",
+                "architecture": f"conv-self-attention-autoencoder-{model_size}",
                 "dataset_id": "notgoodkeeper/cnn-based-drowsiness-detection-data",
                 "dataset_revision": DATASET_REVISION,
                 "input_size": INPUT_SIZE,
@@ -273,8 +283,10 @@ def main() -> None:
         + "\n",
         encoding="utf-8",
     )
-    print(f"Model: {OUTPUT_MODEL}")
-    print(f"Calibration: {OUTPUT_CONFIG}")
+    parameter_count = sum(parameter.numel() for parameter in model.parameters())
+    print(f"Parameters: {parameter_count:,}")
+    print(f"Model: {output_model}")
+    print(f"Calibration: {output_config}")
 
 
 if __name__ == "__main__":

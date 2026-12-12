@@ -143,7 +143,7 @@ function App() {
   if (authentication === "checking") {
     return (
       <main className="auth-loading" aria-live="polite">
-        <span className="brand-mark"><Activity size={21} strokeWidth={2.5} /></span>
+        {/* <span className="brand-mark"><Activity size={21} strokeWidth={2.5} /></span> */}
         <p>Checking your account…</p>
       </main>
     );
@@ -158,7 +158,7 @@ function App() {
           className="auth-theme-toggle"
         />
         <a className="brand auth-brand" href="#signin" aria-label="DriveGuard">
-          <span className="brand-mark"><Activity size={21} strokeWidth={2.5} /></span>
+          {/* <span className="brand-mark"><Activity size={21} strokeWidth={2.5} /></span> */}
           <span>driveguard<span className="brand-ai">.ai</span></span>
         </a>
         <div className="auth-content">
@@ -190,7 +190,7 @@ function App() {
       )}
       <aside className={`app-sidebar ${mobileNavOpen ? "open" : ""}`}>
         <a className="brand" href="#overview" aria-label="DriveGuard home">
-          <span className="brand-mark"><Activity size={21} strokeWidth={2.5} /></span>
+          {/* <span className="brand-mark"><Activity size={21} strokeWidth={2.5} /></span> */}
           <span>driveguard<span className="brand-ai">.ai</span></span>
         </a>
         <p className="sidebar-label">WORKSPACE</p>

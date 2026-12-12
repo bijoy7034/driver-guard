@@ -10,6 +10,7 @@ export type VisionAlert = {
 
 export type VisionConfig = {
   ear_closed_threshold: number;
+  blink_max_duration_seconds: number;
   prolonged_closure_seconds: number;
   head_tilt_threshold_degrees: number;
   sustained_tilt_seconds: number;
@@ -26,6 +27,7 @@ function isVisionConfig(value: unknown): value is VisionConfig {
   const config = value as Record<string, unknown>;
   return (
     typeof config.ear_closed_threshold === "number" &&
+    typeof config.blink_max_duration_seconds === "number" &&
     typeof config.prolonged_closure_seconds === "number" &&
     typeof config.head_tilt_threshold_degrees === "number" &&
     typeof config.sustained_tilt_seconds === "number" &&

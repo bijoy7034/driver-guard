@@ -8,6 +8,8 @@ frontend/public/models/face_landmarker.task
 frontend/public/models/driver_tiredness.onnx
 frontend/public/models/face_attention_autoencoder.onnx
 frontend/public/models/face_attention_autoencoder.json
+frontend/public/models/face_attention_autoencoder_large.onnx
+frontend/public/models/face_attention_autoencoder_large.json
 frontend/public/mediapipe/wasm/
 frontend/.env.*.local
 data/face-autoencoder/

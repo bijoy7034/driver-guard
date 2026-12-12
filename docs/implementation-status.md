@@ -28,12 +28,20 @@
 - Sustained mouth opening is recorded as a possible yawn. It can also detect
   speech, so it is only an approximate indicator.
 - The monitor shows a live rule-based attention estimate, blink count, eye
-  closure duration, possible-yawn count, sustained head-tilt count, session
-  alert count, and monitoring duration. Each detected possible yawn subtracts
+  closure duration, average blink-like closure duration, rolling 60-second
+  PERCLOS, possible-yawn count, sustained head-tilt count, session alert
+  count, and monitoring duration. Blink duration is configurable by
+  `VISION_BLINK_MAX_DURATION_SECONDS`. Each detected possible yawn subtracts
   five points from the session estimate. A "possible tiredness signals" state
   appears after any sustained eye-closure, head-tilt, or possible-yawn alert;
   "no sustained signs" does not mean the driver is alert. These are visual
   heuristics and must not be used as a driver-readiness score.
+- A local observer-evaluation mode stores only event labels, timestamps,
+  condition tags, threshold values, and detector alerts. It reports missed
+  events, false alerts per negative-labeled hour, mean detection delay, and
+  breakdowns by lighting/eyewear and threshold profile. Camera frames remain
+  unsaved. Results depend on complete manual labels and are not safety
+  validation.
 - An MIT-licensed ONNX research model displays a separate raw 0–1 score from
   local face crops. Inference runs in a worker and never affects the heuristic
   score or alarm behavior. The model was trained on 2,376 webcam images with
