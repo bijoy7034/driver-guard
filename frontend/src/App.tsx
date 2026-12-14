@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   Activity,
+  Cable,
   Camera,
   HeartPulse,
   History,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 
 import AccountPanel, { type AccountPage } from "./components/AccountPanel";
+import EcgPanel from "./components/EcgPanel";
 import VisionPanel from "./components/VisionPanel";
 import {
   clearSession,
@@ -23,7 +25,7 @@ import {
 } from "./services/account";
 import "./App.css";
 
-type AppPage = "overview" | "vision" | AccountPage;
+type AppPage = "overview" | "vision" | "ecg" | AccountPage;
 type AuthenticationState = "checking" | "signed_in" | "signed_out";
 type Theme = "light" | "dark";
 
@@ -59,6 +61,7 @@ const navigation: Array<{
 }> = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "vision", label: "Local vision", icon: Camera },
+  { id: "ecg", label: "ECG graph", icon: Cable },
   { id: "health", label: "Health profile", icon: HeartPulse },
   { id: "alerts", label: "Alert history", icon: History },
   { id: "settings", label: "Settings", icon: Settings },
@@ -226,7 +229,7 @@ function App() {
         </div>
         <ThemeToggle theme={theme} onToggle={toggleTheme} />
       </header>
-      {page !== "vision" && (
+      {page !== "vision" && page !== "ecg" && (
         <section className="page-heading">
           <p className="eyebrow">{page === "overview" ? "DASHBOARD" : "DRIVEGUARD"}</p>
           <h1>
@@ -258,6 +261,8 @@ function App() {
           onAlertSaved={setNewAlert}
         />
       )}
+
+      {page === "ecg" && <EcgPanel />}
 
       {(page === "overview" || page === "health" || page === "alerts" || page === "settings") && (
         <AccountPanel

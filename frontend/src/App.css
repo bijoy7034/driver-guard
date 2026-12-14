@@ -1339,6 +1339,179 @@
   width: min(100%, 350px);
 }
 
+.ecg-panel {
+  margin-top: 24px;
+  padding: 25px;
+  background: #fff;
+  border: 1px solid #e5ebed;
+  border-radius: 13px;
+  box-shadow: 0 3px 12px rgb(23 45 51 / 4%);
+}
+
+.ecg-panel-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.ecg-panel-header .eyebrow {
+  margin: 0 0 7px;
+  color: #788a8f;
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: 1.2px;
+}
+
+.ecg-panel-header h1 {
+  margin: 0;
+  color: #203841;
+  font-size: clamp(24px, 3vw, 32px);
+  letter-spacing: -1px;
+}
+
+.ecg-panel-header > div > p:last-child {
+  max-width: 650px;
+  margin: 8px 0 0;
+  color: #718087;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.ecg-connection {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  color: #718087;
+  background: #f0f3f4;
+  border-radius: 20px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.ecg-connection > span {
+  width: 7px;
+  height: 7px;
+  background: #9ba9ad;
+  border-radius: 50%;
+}
+
+.ecg-connection.connected > span {
+  background: #18866f;
+}
+
+.ecg-connection.connecting > span {
+  background: #d7a140;
+}
+
+.ecg-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 20px 0 12px;
+}
+
+.ecg-toolbar .primary-button:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.ecg-leads,
+.ecg-sample-count {
+  padding: 7px 9px;
+  color: #62777d;
+  background: #f3f6f6;
+  border: 1px solid #e5ebed;
+  border-radius: 7px;
+  font-size: 10px;
+}
+
+.ecg-leads.off {
+  color: #9c4e3b;
+  background: #fff1ed;
+  border-color: #f1d9d2;
+}
+
+.ecg-sample-count {
+  margin-left: auto;
+}
+
+.ecg-error {
+  margin: 0 0 12px;
+  color: #9c4e3b;
+  font-size: 11px;
+}
+
+.ecg-plot-container {
+  position: relative;
+  min-height: 240px;
+  overflow: hidden;
+  background: #fbfdfd;
+  border: 1px solid #e5ebed;
+  border-radius: 9px;
+}
+
+.ecg-plot {
+  display: block;
+  width: 100%;
+  min-height: 240px;
+  aspect-ratio: 10 / 3;
+}
+
+.ecg-grid-line {
+  stroke: #e5ebed;
+  stroke-width: 1;
+}
+
+.ecg-axis-label {
+  fill: #819095;
+  font-size: 12px;
+}
+
+.ecg-signal-line {
+  fill: none;
+  stroke: #148777;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.ecg-empty {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  margin: 0;
+  color: #718087;
+  font-size: 12px;
+  text-align: center;
+  transform: translate(-50%, -50%);
+}
+
+.ecg-plot-caption {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+  color: #718087;
+  font-size: 10px;
+}
+
+.ecg-disclaimer {
+  margin-top: 18px;
+  padding: 12px 14px;
+  color: #897650;
+  background: #fff8ec;
+  border: 1px solid #f1e4c9;
+  border-radius: 8px;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
 @media (max-width: 900px) {
   .service-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hero { padding: 42px; }
@@ -2043,6 +2216,7 @@
 
 :root[data-theme="dark"] .page-heading,
 :root[data-theme="dark"] .vision-panel,
+:root[data-theme="dark"] .ecg-panel,
 :root[data-theme="dark"] .account-panel,
 :root[data-theme="dark"] .activity-chart-card {
   background: #17191c;
@@ -2052,6 +2226,9 @@
 
 :root[data-theme="dark"] .vision-reading,
 :root[data-theme="dark"] .vision-metric,
+:root[data-theme="dark"] .ecg-plot-container,
+:root[data-theme="dark"] .ecg-connection,
+:root[data-theme="dark"] .ecg-leads,
 :root[data-theme="dark"] .evaluation-condition-fields,
 :root[data-theme="dark"] .evaluation-results,
 :root[data-theme="dark"] .event-list li,
@@ -2072,6 +2249,7 @@
 
 :root[data-theme="dark"] .vision-reading strong,
 :root[data-theme="dark"] .vision-metric strong,
+:root[data-theme="dark"] .ecg-panel-header h1,
 :root[data-theme="dark"] .evaluation-results-header h3,
 :root[data-theme="dark"] .evaluation-summary-grid strong,
 :root[data-theme="dark"] .evaluation-table td,
@@ -2084,6 +2262,11 @@
 
 :root[data-theme="dark"] .vision-message,
 :root[data-theme="dark"] .vision-metric span,
+:root[data-theme="dark"] .ecg-panel-header > div > p:last-child,
+:root[data-theme="dark"] .ecg-sample-count,
+:root[data-theme="dark"] .ecg-plot-caption,
+:root[data-theme="dark"] .ecg-axis-label,
+:root[data-theme="dark"] .ecg-empty,
 :root[data-theme="dark"] .evaluation-toggle,
 :root[data-theme="dark"] .evaluation-condition-fields label,
 :root[data-theme="dark"] .evaluation-condition-fields p,

@@ -1,8 +1,12 @@
 # IoT integration boundary
 
 The backend and dashboard are prepared to grow into an ESP32/MAX30102
-integration, but the current Phase 1 project does **not** contain firmware,
-device registration, an ingestion route, or real sensor readings.
+integration, but the current project does **not** contain device registration
+or a telemetry ingestion route. A separate local Arduino Uno + AD8232 sketch
+and browser serial graph are available at
+[`../firmware/arduino_uno_ad8232/README.md`](../firmware/arduino_uno_ad8232/README.md).
+That prototype displays raw samples locally; it does not send telemetry to
+this backend and has not been tested with hardware.
 
 ## Planned connection
 

@@ -19,9 +19,11 @@ reliable determination of whether a driver is tired.
 The browser-webcam detection is experimental, not a production-ready driving
 safety system, medical device, or certified automotive safety system. It
 cannot guarantee that a driver is safe to drive or control vehicle functions.
-IoT integration remains postponed; its planned contract is documented in
-[`docs/iot-integration.md`](docs/iot-integration.md), and no hardware
-connection is claimed.
+Cloud IoT integration remains postponed. A separate Arduino Uno + AD8232
+prototype can stream raw samples locally to the ECG graph page or Arduino
+IDE Serial Plotter; this path has not been hardware-tested and does not upload
+or interpret readings. The planned IoT contract is documented in
+[`docs/iot-integration.md`](docs/iot-integration.md).
 
 ## Requirements
 
@@ -191,6 +193,21 @@ until the account owner deletes them; there is no automatic expiry. Email
 verification and delivery can be configured per account in **Settings** after
 the server operator sets a unique `APP_SECRET_KEY`.
 
+## Local Arduino ECG graph
+
+The **ECG graph** page can display raw AD8232 analog samples from an Arduino
+Uno over Web Serial. It runs locally in the browser and does not save samples
+or send them to the backend. Arduino IDE's Serial Plotter can show the same
+stream.
+
+See [`firmware/arduino_uno_ad8232/README.md`](firmware/arduino_uno_ad8232/README.md)
+for the sketch, pin mapping, setup steps, and safety limitations. The firmware
+uses a nominal 250 samples/second and 115200 baud. The graph shows uncalibrated
+0–1023 ADC counts only; it performs no filtering, heart-rate calculation, or
+diagnosis. This is an educational non-isolated prototype, not a medical
+device. Start with a signal simulator and do not attach electrodes while the
+Arduino is connected to mains-powered equipment.
+
 ## Checks
 
 From the repository root:
@@ -212,8 +229,10 @@ npm run build
 - `frontend/` — React + TypeScript web application.
 - `vision/` — local face landmark analysis; model weights are downloaded during setup.
 - `docs/` — implementation status and integration notes.
-- `firmware/esp32_max30102/` — reserved hardware integration area; no
-  firmware or sensor readings are implemented yet.
+- `firmware/arduino_uno_ad8232/` — local serial ECG signal plotter prototype;
+  not hardware-validated or medically validated.
+- `firmware/esp32_max30102/` — reserved for future cloud-connected hardware;
+  no firmware or telemetry integration is implemented.
 
 See [`docs/implementation-status.md`](docs/implementation-status.md) for what
 is implemented and what remains.

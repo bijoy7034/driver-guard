@@ -15,6 +15,21 @@
   Verification and opted-in alert emails go only to the account email address;
   app-wide environment SMTP settings remain an optional fallback.
 - Light/dark appearance can be toggled and is retained in browser storage.
+- The ECG graph page can read labelled raw AD8232 samples from an Arduino Uno
+  over browser Web Serial. Samples are displayed locally only; no ECG data is
+  persisted or sent to the API. Browser support and USB serial access are
+  required.
+
+## Local ECG graph prototype
+
+- `firmware/arduino_uno_ad8232/` contains an Arduino Uno sketch for nominal
+  250-sample/second AD8232 sampling and a setup guide for Arduino IDE Serial
+  Plotter and the browser graph.
+- The sketch streams uncalibrated ADC counts and a lead-off indicator. It does
+  not filter the signal, calculate heart rate, or provide a diagnosis.
+- The firmware and graph have not been tested with physical hardware. This
+  educational prototype is not a medical device and is not electrically
+  isolated.
 
 ## Local camera monitoring
 
@@ -76,7 +91,7 @@
 
 ## Planned work
 
-- IoT device credential management, telemetry integration, ESP32/MAX30102
-  firmware, and hardware validation remain postponed.
+- Cloud IoT device credential management, telemetry integration,
+  ESP32/MAX30102 firmware, and hardware validation remain postponed.
 - Production hosting, a unique secret key, operational email credentials, and
   deployment-specific security configuration must be supplied by the operator.
