@@ -91,7 +91,9 @@
 
 ## Planned work
 
-- Cloud IoT device credential management, telemetry integration,
-  ESP32/MAX30102 firmware, and hardware validation remain postponed.
+- Arduino Uno/MAX30102 and optional ESP32/MAX30102 pairing, firmware,
+  credential revocation, and telemetry ingestion are implemented as unvalidated
+  prototypes. Physical hardware
+  testing and medical/safety validation remain required.
 - Production hosting, a unique secret key, operational email credentials, and
   deployment-specific security configuration must be supplied by the operator.

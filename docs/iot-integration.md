@@ -1,20 +1,19 @@
 # IoT integration boundary
 
-The backend and dashboard are prepared to grow into an ESP32/MAX30102
-integration, but the current project does **not** contain device registration
-or a telemetry ingestion route. A separate local Arduino Uno + AD8232 sketch
-and browser serial graph are available at
+The backend and dashboard include an ESP32/MAX30102 pairing and telemetry
+prototype. Physical sensor validation is still required. A separate local
+Arduino Uno + AD8232 sketch and browser serial graph are available at
 [`../firmware/arduino_uno_ad8232/README.md`](../firmware/arduino_uno_ad8232/README.md).
-That prototype displays raw samples locally; it does not send telemetry to
+The ECG prototype displays raw samples locally; it does not send telemetry to
 this backend and has not been tested with hardware.
 
 ## Planned connection
 
-- Target: ESP32 running the Arduino framework, connected to a MAX30102 over
-  I2C. Select and verify the exact board and breakout before choosing pins or
-  voltage assumptions.
-- Planned ingestion route: `POST /api/v1/telemetry/heart-rate`.
-- Planned payload fields: device identifier, measured-at timestamp in UTC,
+- Implemented prototypes:
+  - Arduino Uno + MAX30102, with a local USB serial bridge.
+  - Optional ESP32 + MAX30102 reserved-area firmware.
+- Ingestion route: `POST /api/v1/iot/telemetry/heart-rate`.
+- Payload fields: device identifier, measured-at timestamp in UTC,
   BPM estimate, finger/contact state, signal-quality metadata, and firmware
   version.
 - The backend will authenticate devices with a revocable device credential;

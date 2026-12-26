@@ -33,6 +33,21 @@ def export_account_data(
             .find({"user_id": user_id})
             .sort("occurred_at", -1)
         )
+        devices = (
+            list(database["iot_devices"].find({"user_id": user_id}))
+            if "iot_devices" in database
+            else []
+        )
+        telemetry = (
+            list(
+                database["iot_heart_rate"]
+                .find({"user_id": user_id})
+                .sort("measured_at", -1)
+                .limit(500)
+            )
+            if "iot_heart_rate" in database
+            else []
+        )
     except PyMongoError as error:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -71,6 +86,26 @@ def export_account_data(
         },
         "health_profile": public_profile,
         "alert_events": public_events,
+        "iot_devices": [
+            {
+                "device_id": device["device_id"],
+                "name": device["name"],
+                "paired_at": device["paired_at"],
+                "active": device["active"],
+            }
+            for device in devices
+        ],
+        "heart_rate_readings": [
+            {
+                "device_id": reading["device_id"],
+                "measured_at": reading["measured_at"],
+                "bpm": reading["bpm"],
+                "finger_contact": reading["finger_contact"],
+                "signal_quality": reading["signal_quality"],
+                "firmware_version": reading["firmware_version"],
+            }
+            for reading in telemetry
+        ],
     }
 
 
@@ -90,6 +125,8 @@ def delete_account(
     try:
         database["events"].delete_many({"user_id": user_id})
         database["health_profiles"].delete_one({"user_id": user_id})
+        database["iot_heart_rate"].delete_many({"user_id": user_id})
+        database["iot_devices"].delete_many({"user_id": user_id})
         database["sessions"].delete_many({"user_id": user_id})
         database["users"].delete_one({"_id": ObjectId(user_id)})
     except PyMongoError as error:

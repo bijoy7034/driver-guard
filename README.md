@@ -19,7 +19,8 @@ reliable determination of whether a driver is tired.
 The browser-webcam detection is experimental, not a production-ready driving
 safety system, medical device, or certified automotive safety system. It
 cannot guarantee that a driver is safe to drive or control vehicle functions.
-Cloud IoT integration remains postponed. A separate Arduino Uno + AD8232
+An Arduino Uno/MAX30102 IoT prototype provides device pairing and heart-rate
+telemetry; it remains hardware-unvalidated. A separate Arduino Uno + AD8232
 prototype can stream raw samples locally to the ECG graph page or Arduino
 IDE Serial Plotter; this path has not been hardware-tested and does not upload
 or interpret readings. The planned IoT contract is documented in
@@ -231,8 +232,8 @@ npm run build
 - `docs/` — implementation status and integration notes.
 - `firmware/arduino_uno_ad8232/` — local serial ECG signal plotter prototype;
   not hardware-validated or medically validated.
-- `firmware/esp32_max30102/` — reserved for future cloud-connected hardware;
-  no firmware or telemetry integration is implemented.
+- `firmware/esp32_max30102/` — ESP32/MAX30102 pairing and telemetry firmware;
+  implemented as a hardware-unvalidated prototype.
 
 See [`docs/implementation-status.md`](docs/implementation-status.md) for what
 is implemented and what remains.

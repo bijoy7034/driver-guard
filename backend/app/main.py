@@ -11,6 +11,7 @@ from pymongo.errors import PyMongoError
 
 from backend.app.api.auth import router as auth_router
 from backend.app.api.events import router as events_router
+from backend.app.api.iot import router as iot_router
 from backend.app.api.privacy import router as privacy_router
 from backend.app.api.profile import router as profile_router
 from backend.app.api.vision import router as vision_router
@@ -76,6 +77,7 @@ def create_app() -> FastAPI:
     application.include_router(events_router, prefix=API_PREFIX)
     application.include_router(privacy_router, prefix=API_PREFIX)
     application.include_router(vision_router, prefix=API_PREFIX)
+    application.include_router(iot_router, prefix=API_PREFIX)
 
     @application.get(f"{API_PREFIX}/health", response_model=HealthResponse, tags=["system"])
     def health_check(
@@ -107,6 +109,15 @@ def _ensure_indexes(database: Any) -> None:
             unique=True,
         )
         database["events"].create_index([("user_id", 1), ("occurred_at", -1)])
+        database["iot_devices"].create_index("credential_hash", unique=True)
+        database["iot_devices"].create_index(
+            [("user_id", 1), ("device_id", 1)],
+            unique=True,
+        )
+        database["iot_heart_rate"].create_index(
+            [("device_id", 1), ("measured_at", -1)]
+        )
+        database["iot_heart_rate"].create_index([("user_id", 1), ("measured_at", -1)])
     except PyMongoError:
         logger.exception(
             "Could not ensure account indexes; account API operations may fail"
