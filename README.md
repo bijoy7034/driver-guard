@@ -34,6 +34,24 @@ or interpret readings. The planned IoT contract is documented in
 
 ## Run locally
 
+### Start everything with a script
+
+The launcher checks Python and Node.js, prepares the virtual environment,
+installs backend/frontend dependencies, downloads the local vision models,
+creates `.env` only if it is missing, and starts the API and frontend.
+It preserves an existing `.env` and replaces only a missing or placeholder
+`APP_SECRET_KEY` with a generated local key. MongoDB must be started separately
+or configured in `.env`.
+
+- macOS/Linux: `bash scripts/run_local.sh`
+- Windows Command Prompt: `scripts\run_local.bat`
+- Windows PowerShell: `.\scripts\run_local.bat`
+- To install dependencies/models without starting services, add `--setup-only`.
+
+The Windows batch launcher uses Python 3.11 through the Windows `py` launcher.
+Open `http://localhost:5173`. On macOS/Linux, press **Ctrl+C** to stop both
+services. On Windows, press **Ctrl+C** in each of the API and frontend windows.
+
 ### Start from VS Code
 
 1. Open this repository folder in VS Code.

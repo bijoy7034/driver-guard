@@ -254,11 +254,12 @@ function EcgPanel({ compact = false }: { compact?: boolean }) {
           ) : (
             <h1 id="ecg-title">Live ECG graph</h1>
           )}
-          <p>
-            {compact
-              ? "Connect the existing Arduino Uno + AD8232. Beat intervals are analyzed locally; the ECG stream is not saved or sent to the API."
-              : "Displays raw AD8232 output from an Arduino Uno. Data stays in this browser and is not saved or sent to the API."}
-          </p>
+          {!compact && (
+            <p>
+              Displays raw AD8232 output from an Arduino Uno. Data stays in this
+              browser and is not saved or sent to the API.
+            </p>
+          )}
         </div>
         <span className={`ecg-connection ${connection}`}>
           <span />
