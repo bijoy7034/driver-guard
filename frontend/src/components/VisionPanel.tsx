@@ -62,14 +62,6 @@ type TirednessModelResponse =
   | { type: "result"; score: number; reconstructionError?: number }
   | { type: "error"; message: string };
 
-type TirednessModelStatus = "idle" | "loading" | "ready" | "error";
-type AutoencoderStatus =
-  | "idle"
-  | "loading"
-  | "ready"
-  | "unavailable"
-  | "error";
-
 type VisionMetrics = {
   blink_count: number;
   average_blink_duration_ms: number | null;
@@ -102,6 +94,7 @@ const FACE_OVAL_INDICES = [
 ] as const;
 const SESSION_YAWN_PENALTY_POINTS = 5;
 const MODEL_INFERENCE_INTERVAL_MS = 3000;
+const MODEL_ATTENTION_WEIGHT = 0.1;
 const BLINK_MIN_DURATION_MS = 80;
 
 type EvaluationCapture = {
@@ -154,6 +147,24 @@ function describeCameraError(error: unknown): string {
 
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : "Unknown error";
+}
+
+function blendAttentionEstimate(
+  visualScore: number,
+  modelDrowsinessScore: number | null,
+): number {
+  if (modelDrowsinessScore === null) return visualScore;
+  const modelAttentionScore = 100 * (1 - modelDrowsinessScore);
+  return Math.max(
+    0,
+    Math.min(
+      100,
+      Math.round(
+        visualScore * (1 - MODEL_ATTENTION_WEIGHT) +
+          modelAttentionScore * MODEL_ATTENTION_WEIGHT,
+      ),
+    ),
+  );
 }
 
 function eyeAspectRatio(
@@ -220,6 +231,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
   const meshCanvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
+  const modelScoreRef = useRef<number | null>(null);
   const drowsyRef = useRef(false);
   const alarmStartedAtRef = useRef<number | null>(null);
   const sessionStartedAtRef = useRef<number | null>(null);
@@ -242,18 +254,6 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
   const [meshError, setMeshError] = useState<string | null>(null);
   const [eventNotice, setEventNotice] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [modelStatus, setModelStatus] = useState<TirednessModelStatus>("idle");
-  const [modelScore, setModelScore] = useState<number | null>(null);
-  const [modelError, setModelError] = useState<string | null>(null);
-  const [autoencoderStatus, setAutoencoderStatus] =
-    useState<AutoencoderStatus>("idle");
-  const [reconstructionError, setReconstructionError] = useState<number | null>(
-    null,
-  );
-  const [autoencoderThreshold, setAutoencoderThreshold] = useState<
-    number | null
-  >(null);
-  const [autoencoderError, setAutoencoderError] = useState<string | null>(null);
   const [evaluationMode, setEvaluationMode] = useState(false);
   const [evaluationLighting, setEvaluationLighting] =
     useState<EvaluationConditions["lighting"]>("normal");
@@ -437,60 +437,47 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
         new URL("../workers/tirednessModel.worker.ts", import.meta.url),
         { type: "module" },
       );
-      setModelStatus("loading");
-      setModelError(null);
-      setModelScore(null);
-      setAutoencoderStatus("loading");
-      setReconstructionError(null);
-      setAutoencoderThreshold(null);
-      setAutoencoderError(null);
+      modelScoreRef.current = null;
       modelWorker.onmessage = (
         event: MessageEvent<TirednessModelResponse>,
       ) => {
         const response = event.data;
         if (response.type === "ready") {
           modelWorkerReady = true;
-          setModelStatus("ready");
         } else if (response.type === "autoencoder-status") {
-          setAutoencoderStatus(response.status);
-          setAutoencoderThreshold(response.threshold ?? null);
-          setAutoencoderError(response.message ?? null);
-          if (response.status !== "ready") {
-            setReconstructionError(null);
+          if (response.status === "error") {
+            console.error(
+              "The optional local image reconstruction model failed:",
+              response.message,
+            );
           }
         } else if (response.type === "result") {
           modelInferencePending = false;
           if (modelFaceCurrentlyVisible) {
-            setModelScore(response.score);
-            if (response.reconstructionError !== undefined) {
-              setReconstructionError(response.reconstructionError);
-            }
+            modelScoreRef.current = response.score;
           }
         } else {
           modelWorkerReady = false;
           modelInferencePending = false;
-          setModelStatus("error");
-          setModelError(response.message);
-          setAutoencoderStatus("error");
-          setAutoencoderError("The local inference worker could not run.");
+          modelScoreRef.current = null;
+          console.error("The local vision model failed:", response.message);
         }
       };
       modelWorker.onerror = (workerError) => {
         modelWorkerReady = false;
         modelInferencePending = false;
-        setModelStatus("error");
-        setModelError(
-          workerError.message || "The local tiredness model could not start.",
+        modelScoreRef.current = null;
+        console.error(
+          "The local vision model worker failed:",
+          workerError.message,
         );
-        setAutoencoderStatus("error");
-        setAutoencoderError("The local inference worker could not start.");
       };
       modelWorker.postMessage({ type: "initialize" });
     } catch (workerError) {
-      setModelStatus("error");
-      setModelError(describeError(workerError));
-      setAutoencoderStatus("error");
-      setAutoencoderError("The local inference worker could not start.");
+      console.error(
+        "The local vision model worker could not start:",
+        describeError(workerError),
+      );
     }
 
     function runTirednessModel(
@@ -560,10 +547,11 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
           modelInferencePending = false;
           modelWorkerReady = false;
           if (active) {
-            setModelStatus("error");
-            setModelError(describeError(captureError));
-            setAutoencoderStatus("error");
-            setAutoencoderError("The local inference worker could not run.");
+            modelScoreRef.current = null;
+            console.error(
+              "The local vision model could not capture a face image:",
+              describeError(captureError),
+            );
           }
         });
     }
@@ -641,8 +629,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
                 yawnSince = null;
                 yawnAlertSent = false;
                 modelFaceCurrentlyVisible = false;
-                setModelScore(null);
-                setReconstructionError(null);
+                modelScoreRef.current = null;
                 alarmStartedAtRef.current = null;
                 setAlarmActive(false);
                 drowsyRef.current = false;
@@ -845,6 +832,16 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
                   );
                   const sessionYawnPenalty =
                     yawnCountRef.current * SESSION_YAWN_PENALTY_POINTS;
+                  const visualAttentionScore = Math.max(
+                    0,
+                    Math.round(
+                      100 -
+                        eyePenalty -
+                        tiltPenalty -
+                        yawnPenalty -
+                        sessionYawnPenalty,
+                    ),
+                  );
                   setResult({
                     face_state: "detected",
                     eye_state: eyeState,
@@ -854,15 +851,9 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
                     yawn_state: yawnAlertSent ? "possible" : "not_detected",
                     tiredness_state:
                       alertCountRef.current > 0 ? "possible" : "none",
-                    attention_score: Math.max(
-                      0,
-                      Math.round(
-                        100 -
-                          eyePenalty -
-                          tiltPenalty -
-                          yawnPenalty -
-                          sessionYawnPenalty,
-                      ),
+                    attention_score: blendAttentionEstimate(
+                      visualAttentionScore,
+                      modelScoreRef.current,
                     ),
                     message: "Face detected. Measurements are estimates.",
                   });
@@ -958,17 +949,11 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
     setResult(null);
     setAlert(null);
     setEventNotice(null);
-    setModelStatus("idle");
-    setModelScore(null);
-    setModelError(null);
+    modelScoreRef.current = null;
     visionConfigRef.current = null;
     evaluationCaptureRef.current = null;
     evaluationConditionsRef.current = null;
     setGroundTruthActive(false);
-    setAutoencoderStatus("idle");
-    setReconstructionError(null);
-    setAutoencoderThreshold(null);
-    setAutoencoderError(null);
     setAlarmActive(false);
     alarmStartedAtRef.current = null;
     drowsyRef.current = false;
@@ -1014,13 +999,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
     setMetrics(EMPTY_METRICS);
     setAlert(null);
     setEventNotice(null);
-    setModelStatus("idle");
-    setModelScore(null);
-    setModelError(null);
-    setAutoencoderStatus("idle");
-    setReconstructionError(null);
-    setAutoencoderThreshold(null);
-    setAutoencoderError(null);
+    modelScoreRef.current = null;
     setAlarmActive(false);
     alarmStartedAtRef.current = null;
     setMeshError(null);
@@ -1095,7 +1074,6 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
           >
             <span>
               <strong>Attention estimate</strong>
-              <small>Each possible yawn lowers this session’s estimate by 5</small>
             </span>
             <strong>
               {result?.attention_score == null
@@ -1122,66 +1100,6 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
                 : result?.tiredness_state === "none"
                   ? "No cues observed"
                   : "Unable to assess"}
-            </strong>
-          </div>
-          <div
-            className={`model-score-reading ${
-              modelStatus === "error" ? "error" : ""
-            }`}
-          >
-            <span>
-              <strong>Vision model score</strong>
-              <small>
-                {modelStatus === "error"
-                  ? modelError
-                  : "Raw 0–1 model output; not a calibrated probability"}
-              </small>
-            </span>
-            <strong>
-              {modelScore === null
-                ? modelStatus === "loading"
-                  ? "Loading"
-                  : modelStatus === "error"
-                    ? "Unavailable"
-                    : "—"
-                : modelScore.toFixed(2)}
-            </strong>
-          </div>
-          <div
-            className={`model-score-reading ${
-                autoencoderStatus === "error" ? "error" : ""
-            }`}
-          >
-            <span>
-                <strong>Image reconstruction error</strong>
-                <small>
-                  {autoencoderStatus === "loading"
-                    ? "Loading local model…"
-                    : autoencoderStatus === "ready"
-                      ? `Reconstruction error; reference ${autoencoderThreshold?.toFixed(4) ?? "unavailable"}`
-                      : autoencoderStatus === "unavailable"
-                        ? autoencoderError
-                        : autoencoderStatus === "error"
-                          ? autoencoderError
-                          : "Starts with camera monitoring"}
-                </small>
-            </span>
-            <strong>
-                {autoencoderStatus === "ready" &&
-                reconstructionError !== null &&
-                autoencoderThreshold !== null
-                  ? `${reconstructionError.toFixed(4)} · ${
-                      reconstructionError > autoencoderThreshold
-                        ? "High"
-                        : "In range"
-                    }`
-                  : autoencoderStatus === "loading"
-                    ? "Loading"
-                    : autoencoderStatus === "unavailable"
-                      ? "Not trained"
-                      : autoencoderStatus === "error"
-                        ? "Unavailable"
-                          : "—"}
             </strong>
           </div>
           <div className="vision-reading">

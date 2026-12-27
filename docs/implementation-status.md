@@ -48,12 +48,14 @@
   frequently; it stops when eyes reopen or the face is lost.
 - Sustained mouth opening is recorded as a possible yawn. It can also detect
   speech, so it is only an approximate indicator.
-- The monitor shows a live rule-based attention estimate, blink count, eye
-  closure duration, average blink-like closure duration, rolling 60-second
+- The monitor shows a live attention estimate (90% visual rules plus 10%
+  drowsiness-model output when available), blink count, eye closure duration,
+  average blink-like closure duration, rolling 60-second
   PERCLOS, possible-yawn count, sustained head-tilt count, session alert
   count, and monitoring duration. Blink duration is configurable by
   `VISION_BLINK_MAX_DURATION_SECONDS`. Each detected possible yawn subtracts
-  five points from the session estimate. A "possible tiredness signals" state
+  five points from the visual component before the attention estimate is
+  blended. A "possible tiredness signals" state
   appears after any sustained eye-closure, head-tilt, or possible-yawn alert;
   "no sustained signs" does not mean the driver is alert. These are visual
   heuristics and must not be used as a driver-readiness score.
@@ -64,11 +66,13 @@
   unsaved. Results depend on complete manual labels and are not safety
   validation.
 - An MIT-licensed ONNX research model displays a separate raw 0–1 score from
-  local face crops. Inference runs in a worker and never affects the heuristic
-  score or alarm behavior. The model was trained on 2,376 webcam images with
-  heuristic-generated labels and is not safety-validated; its original
-  segmentation preprocessing is approximated, so the score is experimental,
-  not a probability or diagnosis. Model details:
+  local face crops. When available, its inverse score contributes 10% to the
+  displayed session attention estimate; the visual rules contribute 90%.
+  Inference runs in a worker and does not change alert or alarm behavior. The
+  model was trained on 2,376 webcam images with heuristic-generated labels and
+  is not safety-validated; its original segmentation preprocessing is
+  approximated, so the score is experimental, not a probability or diagnosis.
+  Model details:
   [model card](https://huggingface.co/notgoodkeeper/cnn-based-drowsiness-detection)
   and [dataset card](https://huggingface.co/datasets/notgoodkeeper/cnn-based-drowsiness-detection-data).
 - An optional self-attention image autoencoder can be trained on the same
@@ -77,7 +81,7 @@
   unusual images are not necessarily tiredness. The dataset downloader,
   isolated training requirements, and training script are documented in
   `README.md`. Generated weights are local and ignored by Git. This score is
-  experimental and does not affect alerts or attention.
+  experimental and does not affect alerts, alarms, or the attention estimate.
 - Local alerts can be stored in account history and emailed when notifications
   are enabled and SMTP is configured.
 

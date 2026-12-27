@@ -74,10 +74,13 @@ change” or “no cues” does not mean someone is alert or safe to drive.
    - “Possible tiredness signals” appears after at least one visual alert in
      the current session. It does not mean the system has established that a
      person is drowsy.
-   - The attention estimate is a rule-based session heuristic. It is not a
-     validated attention measurement or safety score.
-   - The separate research-model score and image-autoencoder anomaly score do
-     not change the visual alert rules, attention estimate, or alarm.
+   - The attention estimate is a session heuristic, not a validated attention
+     measurement or safety score. When available, it blends 90% of the
+     visual-rule estimate with 10% of the inverse drowsiness-model score;
+     without a model score, it uses the visual-rule estimate alone.
+   - The drowsiness model does not change visual alert rules or the alarm. The
+     separate image-autoencoder anomaly score also does not affect the
+     attention estimate or alarm.
    - When signed in, alert events can be saved to account history. The saved
      event is not a camera image.
 

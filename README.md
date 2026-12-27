@@ -11,7 +11,7 @@ sign-in gate, recent-activity dashboard and dedicated health profile, alert
 history, and settings pages. The FastAPI API stores accounts, optional health
 profiles, and alerts in MongoDB, and provides privacy controls for exporting
 or deleting stored account data. Camera face-mesh, eye-closure, sustained
-head-tilt, possible-yawn analysis, a heuristic attention estimate, and
+head-tilt, possible-yawn analysis, a blended attention estimate, and
 visual/audio warnings run locally in the browser; camera frames are not
 uploaded or saved.
 The "possible tiredness signals" state reflects sustained visual cues, not a
@@ -147,8 +147,9 @@ the API, and repeat the same controlled conditions. Each session records the
 thresholds it used so results from different settings can be compared.
 Email alerts go only to the verified account email and are sent only when the
 user enables them and a personal or app-wide SMTP sender is configured. The
-live attention estimate is a rule-based visual heuristic, not a validated
-measure of driver attention.
+live attention estimate uses visual rules for 90% of its score and the
+drowsiness-model output for 10% when available. It is not a validated measure
+of driver attention.
 
 Local vision also has an optional **ECG RR-interval trend** section for the
 Arduino Uno + AD8232 serial prototype. Connect the board from that section to
@@ -171,8 +172,10 @@ sent to the model host. This research model was trained on 2,376 webcam images
 with heuristic-generated labels and is not safety-validated. Its original
 background-segmentation pipeline is approximated by a tracked-face crop and
 mask, so its score is experimental, not a probability or diagnosis. It does
-not change the attention estimate, trigger or silence alarms, or control
-vehicle functions. See the [dataset card](https://huggingface.co/datasets/notgoodkeeper/cnn-based-drowsiness-detection-data)
+contribute 10% to the displayed session attention estimate when available;
+the visual-rule estimate contributes the remaining 90%. The model does not
+change visual alert rules, trigger or silence alarms, or control vehicle
+functions. See the [dataset card](https://huggingface.co/datasets/notgoodkeeper/cnn-based-drowsiness-detection-data)
 for its labeling and collection details.
 
 ### Optional self-attention image autoencoder
