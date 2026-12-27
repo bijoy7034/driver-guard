@@ -132,6 +132,19 @@ user enables them and a personal or app-wide SMTP sender is configured. The
 live attention estimate is a rule-based visual heuristic, not a validated
 measure of driver attention.
 
+Local vision also has an optional **ECG RR-interval trend** section for the
+Arduino Uno + AD8232 serial prototype. Connect the board from that section to
+view approximate heart rate, mean RR interval, and RMSSD. It collects a
+30-second personal baseline and compares it with a rolling 30-second window;
+a decrease in RMSSD of at least 25% and 10 ms, persisting through a 10-second
+confirmation, is labeled only as a possible drowsiness-like change. This beat
+detection is experimental and unvalidated, may misidentify beats, and must
+not be used to assess drowsiness, health, or driving safety. The ECG stream is
+processed locally and is not saved or sent to the API.
+
+For a simple and detailed walkthrough of both the camera cues and ECG RR
+indicator, see [the drowsiness detection guide](docs/drowsiness-detection.md).
+
 The local vision page also runs the MIT-licensed
 [notgoodkeeper drowsiness CNN](https://huggingface.co/notgoodkeeper/cnn-based-drowsiness-detection)
 in a browser worker and displays its raw 0–1 score. The model and runtime assets
@@ -198,16 +211,19 @@ the server operator sets a unique `APP_SECRET_KEY`.
 
 The **ECG graph** page can display raw AD8232 analog samples from an Arduino
 Uno over Web Serial. It runs locally in the browser and does not save samples
-or send them to the backend. Arduino IDE's Serial Plotter can show the same
-stream.
+or send them to the backend. The optional RR-interval trend in **Local vision**
+uses this same serial stream to show experimental heart-rate and beat-interval
+measurements, not a validated drowsiness result. Arduino IDE's Serial Plotter
+can show the raw stream.
 
 See [`firmware/arduino_uno_ad8232/README.md`](firmware/arduino_uno_ad8232/README.md)
 for the sketch, pin mapping, setup steps, and safety limitations. The firmware
 uses a nominal 250 samples/second and 115200 baud. The graph shows uncalibrated
-0–1023 ADC counts only; it performs no filtering, heart-rate calculation, or
-diagnosis. This is an educational non-isolated prototype, not a medical
-device. Start with a signal simulator and do not attach electrodes while the
-Arduino is connected to mains-powered equipment.
+0–1023 ADC counts only. The optional Local vision RR estimate is approximate
+and experimental; neither page diagnoses a condition. This is an educational
+non-isolated prototype, not a medical device. Start with a signal simulator
+and do not attach electrodes while the Arduino is connected to mains-powered
+equipment.
 
 ## Checks
 

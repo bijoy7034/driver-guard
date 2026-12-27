@@ -19,6 +19,12 @@
   over browser Web Serial. Samples are displayed locally only; no ECG data is
   persisted or sent to the API. Browser support and USB serial access are
   required.
+- Local vision can optionally use the same AD8232 serial stream to display
+  approximate heart-rate and RR-interval measurements, plus an experimental
+  change-from-baseline indicator. It is separate from the camera rules and is
+  not a validated drowsiness detector. See
+  [`drowsiness-detection.md`](drowsiness-detection.md) for the calculation and
+  limitations.
 
 ## Local ECG graph prototype
 

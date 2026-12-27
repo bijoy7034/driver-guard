@@ -32,10 +32,12 @@ The plotter receives two labelled traces: `ECG` (raw 0–1023 ADC counts) and
 `LEADS_OFF` (0 or 1). The lead-off trace is only a contact-status indication,
 not a signal-quality guarantee.
 
-The DriveGuard **ECG graph** page can also read this same serial stream in a
-Web Serial-compatible browser. Stop the Arduino IDE Serial Plotter before
-connecting the browser; a serial port can generally be opened by only one
-application at a time.
+The DriveGuard **ECG graph** page can read this same serial stream in a Web
+Serial-compatible browser. The **Local vision** page optionally estimates RR
+interval metrics and displays an experimental trend from the stream; it is not
+a drowsiness diagnosis. Stop the Arduino IDE Serial Plotter before connecting
+the browser; a serial port can generally be opened by only one application at
+a time.
 
 ## Safety and limitations
 

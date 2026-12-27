@@ -6,6 +6,7 @@ import {
   FilesetResolver,
 } from "@mediapipe/tasks-vision";
 
+import EcgPanel from "./EcgPanel";
 import {
   fetchVisionConfig,
   type VisionAlert,
@@ -272,7 +273,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
       setEvaluationSessions(loadedSessions);
     } catch (storageError) {
       setEventNotice(
-        `Local evaluation history could not be loaded: ${describeError(storageError)}`,
+        `Local comparison history could not be loaded: ${describeError(storageError)}`,
       );
     }
   }, []);
@@ -296,7 +297,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
     evaluationCaptureRef.current = null;
     setGroundTruthActive(false);
     if (durationMs <= 0) {
-      setEventNotice("Evaluation session was too short to save.");
+      setEventNotice("Comparison session was too short to save.");
       return;
     }
 
@@ -319,11 +320,11 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
         JSON.stringify(updatedSessions),
       );
       setEventNotice(
-        "Evaluation labels and event timestamps were saved locally; camera frames were not saved.",
+        "Comparison labels and event times were saved locally; camera frames were not saved.",
       );
     } catch (storageError) {
       setEventNotice(
-        `Evaluation results are visible for this page, but could not be stored locally: ${describeError(storageError)}`,
+        `Comparison results are visible for this page, but could not be stored locally: ${describeError(storageError)}`,
       );
     }
   }
@@ -337,7 +338,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
       capture.activeGroundTruthStartMs = atMs;
       setGroundTruthActive(true);
       setEventNotice(
-        "Observer label started. Mark the end when the observed drowsy behavior ends.",
+        "Interval marked. Mark its end when the observed behavior ends.",
       );
       return;
     }
@@ -352,7 +353,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
     });
     capture.activeGroundTruthStartMs = null;
     setGroundTruthActive(false);
-    setEventNotice("Observer label ended.");
+    setEventNotice("Marked interval ended.");
   }
 
   function exportEvaluationSessions(): void {
@@ -363,7 +364,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
     const downloadUrl = URL.createObjectURL(exportFile);
     const link = document.createElement("a");
     link.href = downloadUrl;
-    link.download = "driveguard-vision-evaluation.json";
+    link.download = "driveguard-manual-comparison.json";
     link.click();
     URL.revokeObjectURL(downloadUrl);
   }
@@ -762,8 +763,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
                   nextAlerts.push({
                     event_id: crypto.randomUUID(),
                     event_type: "SUSTAINED_YAWNING",
-                    message:
-                      "Possible sustained yawn detected. This is an approximate signal, not a diagnosis.",
+                    message: "Possible sustained yawn detected.",
                     occurred_at: new Date().toISOString(),
                   });
                 }
@@ -1055,7 +1055,8 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
         alerts run locally in your browser; camera frames are not uploaded or
         saved. Prolonged eye closure starts a repeating alarm that becomes
         louder and faster after five seconds, then stops when eyes reopen or
-        face tracking is lost.
+        face tracking is lost. These indicators are approximate and do not
+        determine driving readiness.
       </p>
 
       <div className="vision-layout">
@@ -1075,7 +1076,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
             </div>
           )}
           {cameraActive && (
-            <span className="camera-live"><span /> CAMERA ON · PROTOTYPE</span>
+            <span className="camera-live"><span /> CAMERA ON</span>
           )}
         </div>
 
@@ -1094,7 +1095,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
           >
             <span>
               <strong>Attention estimate</strong>
-              <small>Each possible yawn lowers this session’s score by 5 · not a safety measure</small>
+              <small>Each possible yawn lowers this session’s estimate by 5</small>
             </span>
             <strong>
               {result?.attention_score == null
@@ -1113,7 +1114,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
           >
             <span className="tiredness-reading-copy">
               <strong>Possible tiredness signals</strong>
-              <small>Session cues only; not a diagnosis</small>
+              <small>Visual cues observed this session</small>
             </span>
             <strong>
               {result?.tiredness_state === "possible"
@@ -1129,11 +1130,11 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
             }`}
           >
             <span>
-              <strong>Experimental model score</strong>
+              <strong>Vision model score</strong>
               <small>
                 {modelStatus === "error"
                   ? modelError
-                  : "Research-only 0–1 score; weak heuristic labels, not a probability or safety alert"}
+                  : "Raw 0–1 model output; not a calibrated probability"}
               </small>
             </span>
             <strong>
@@ -1152,17 +1153,17 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
             }`}
           >
             <span>
-                <strong>Large self-attention image anomaly</strong>
+                <strong>Image reconstruction error</strong>
                 <small>
                   {autoencoderStatus === "loading"
-                    ? "Loading local autoencoder…"
+                    ? "Loading local model…"
                     : autoencoderStatus === "ready"
-                      ? `Reconstruction error; reference ${autoencoderThreshold?.toFixed(4) ?? "unavailable"}; not a tiredness verdict`
+                      ? `Reconstruction error; reference ${autoencoderThreshold?.toFixed(4) ?? "unavailable"}`
                       : autoencoderStatus === "unavailable"
                         ? autoencoderError
                         : autoencoderStatus === "error"
                           ? autoencoderError
-                          : "Starts with camera; not a tiredness classification"}
+                          : "Starts with camera monitoring"}
                 </small>
             </span>
             <strong>
@@ -1232,7 +1233,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
                   checked={evaluationMode}
                   onChange={(event) => setEvaluationMode(event.target.checked)}
                 />
-                <span>Enable local observer evaluation</span>
+                <span>Enable manual comparison</span>
               </label>
             )}
             {evaluationMode && !cameraActive && (
@@ -1268,9 +1269,8 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
                   </select>
                 </label>
                 <p>
-                  Mark every observed drowsy interval during a controlled test.
-                  Unmarked time is counted as non-drowsy. Test only while
-                  parked; do not use this to assess driving readiness.
+                  Mark each observed drowsy interval. Unmarked time counts as
+                  non-drowsy. Use this only while parked.
                 </p>
               </div>
             )}
@@ -1282,13 +1282,13 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
                   disabled={!isAnalyzing || !evaluationCaptureRef.current}
                 >
                   {groundTruthActive
-                    ? "End observed drowsy interval"
-                    : "Mark observed drowsiness"}
+                    ? "End marked interval"
+                    : "Mark observed interval"}
                 </button>
                 <span>
                   {isAnalyzing
-                    ? "Observer labels and detector alerts stay in this browser."
-                    : "Waiting for local analysis before evaluation starts."}
+                    ? "Labels and alerts stay in this browser."
+                    : "Waiting for camera analysis to start."}
                 </span>
               </div>
             )}
@@ -1309,6 +1309,8 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
           </div>
         </div>
       </div>
+
+      <EcgPanel compact />
 
       <div className="vision-metrics" aria-label="Live session metrics">
         <div className="vision-metric">
@@ -1363,7 +1365,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
         >
           <div className="evaluation-results-header">
             <div>
-              <h3 id="evaluation-results-title">Observer evaluation results</h3>
+              <h3 id="evaluation-results-title">Manual comparison results</h3>
               <p>
                 Local-only session labels. Eye-closure and yawn alerts are
                 matched to observed events; head-tilt alerts are excluded.
@@ -1373,7 +1375,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
               className="evaluation-export"
               onClick={exportEvaluationSessions}
             >
-              Export evaluation JSON
+              Export comparison JSON
             </button>
           </div>
           <div className="evaluation-summary-grid">
@@ -1403,10 +1405,8 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
             </div>
           </div>
           <p className="evaluation-disclaimer">
-            False alerts are calculated per hour of observer-labeled
-            non-drowsy time. Detection delay starts at the observer’s manual
-            event marker. These results depend on complete, accurate observer
-            labels and are not safety validation.
+            False alerts are per hour of labeled non-drowsy time; results depend
+            on complete labels and do not establish driving safety.
           </p>
           {evaluationSummary.byCondition.length > 0 && (
             <div className="evaluation-table-wrap">
@@ -1449,15 +1449,6 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
         </section>
       )}
 
-      {cameraActive && (
-        <p className="vision-caution">
-          Prototype camera feature. “Possible signs” means sustained visual
-          cues were observed; it does not determine that a driver is tired or
-          safe to drive. Indicators are experimental and not clinically
-          validated. Test while parked; never rely on this as a medical or
-          driving-safety system.
-        </p>
-      )}
     </section>
   );
 }
