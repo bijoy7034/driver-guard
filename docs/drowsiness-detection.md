@@ -2,22 +2,20 @@
 
 ## In simple terms
 
-DriveGuard has two optional, local inputs on the **Local vision** page:
+DriveGuard combines up to three local signal groups on the **Local vision**
+page:
 
-1. **Camera:** When you start the camera, the browser tracks face landmarks. It
-   looks for prolonged eye closure, sustained head tilt, and sustained mouth
-   opening that could be a yawn. These are separate visual cues, not a
-   diagnosis.
-2. **ECG:** If you connect the Arduino Uno + AD8232, the browser estimates
-   heartbeats from the ECG waveform and measures the time between beats. It
-   compares recent beat-interval variability with your first 30 seconds. A
-   sufficiently large decrease that stays present is displayed as a possible
-   drowsiness-like RR change.
+1. **Visual cues (60%):** eye closure and PERCLOS, sustained head tilt, and
+   possible yawns.
+2. **ECG (25%):** if connected, the browser compares recent RR-interval
+   variability (RMSSD) with a session baseline.
+3. **Vision model (15%):** a local model score, when available.
 
-The two inputs are **not combined** into one decision. The ECG indicator does
-not change the camera's “Possible tiredness signals” state, camera alarm, or
-camera alert history. A “possible” result is only a prototype signal; “no
-change” or “no cues” does not mean someone is alert or safe to drive.
+The app combines available groups into a **0–100 drowsiness cue score**.
+Unavailable groups are left out and the remaining weights are rescaled. The
+score and Low/Elevated/High bands are heuristic indicators, not probabilities
+or a validated drowsiness judgment. The separate “Possible tiredness signals”
+state and camera alarm still use visual rules only.
 
 ## Simple end-to-end flow
 
@@ -26,7 +24,7 @@ change” or “no cues” does not mean someone is alert or safe to drive.
 2. Optionally connect the ECG board using **Connect Arduino**. Use a
    Web-Serial-compatible browser on localhost or HTTPS, and close Arduino IDE's
    Serial Plotter first.
-3. Camera cues appear as the browser analyzes frames. The ECG panel first
+3. The combined score uses whichever signal groups are ready. The ECG panel first
    gathers a 30-second baseline, then a 30-second comparison window. It needs
    enough valid RR intervals and confirms a qualifying change for 10 seconds
    before showing its possible-change status.
@@ -74,13 +72,13 @@ change” or “no cues” does not mean someone is alert or safe to drive.
    - “Possible tiredness signals” appears after at least one visual alert in
      the current session. It does not mean the system has established that a
      person is drowsy.
-   - The attention estimate is a session heuristic, not a validated attention
-     measurement or safety score. When available, it blends 90% of the
-     visual-rule estimate with 10% of the inverse drowsiness-model score;
-     without a model score, it uses the visual-rule estimate alone.
-   - The drowsiness model does not change visual alert rules or the alarm. The
-     separate image-autoencoder anomaly score also does not affect the
-     attention estimate or alarm.
+   - The combined drowsiness cue score is a session heuristic, not a
+     probability, diagnosis, or driver-readiness score. It uses 60% visual
+     cues, 25% ECG RMSSD change, and 15% vision-model output when all are
+     available; missing groups are omitted and weights rescaled.
+   - The vision model and ECG do not change the visual alert rules or camera
+     alarm. The separate image-autoencoder anomaly score is not included in
+     the combined score.
    - When signed in, alert events can be saved to account history. The saved
      event is not a camera image.
 
@@ -132,6 +130,30 @@ change” or “no cues” does not mean someone is alert or safe to drive.
      validated drowsiness classifier, and the chosen threshold has not been
      validated for real people or driving conditions.
 
+5. **Contribute to the combined cue score**
+   - Once the ECG comparison is ready, the score uses the size of an RMSSD
+     decrease relative to baseline. A decrease of at least `25%` and `10 ms`
+     maps to the top of the ECG group's 0–100 range; smaller decreases scale
+     proportionally. ECG does not contribute while disconnected, warming up,
+     checking a change, or reporting insufficient signal.
+   - Heart rate and mean RR are displayed as measurements but are not scored:
+     their values alone do not provide a reliable drowsiness direction.
+
+### Combined score
+
+- The **visual group** starts with the existing rule-based eye-closure, tilt,
+  and yawn cues. Rolling PERCLOS can raise the eye-related contribution; `20%`
+  maps to the top of that visual risk scale. This is a prototype mapping, not
+  a validated threshold.
+- When available, the normalized vision-model drowsiness output is mapped
+  linearly to 0–100. It remains an uncalibrated model score.
+- The app takes a weighted average of available groups: visual `60%`, ECG
+  `25%`, and vision model `15%`. If groups are unavailable, it rescales the
+  weights of the groups that are available. No available groups means no
+  combined score.
+- Bands are **Low** (`0–34`), **Elevated** (`35–64`), and **High** (`65–100`).
+  They describe the prototype's cue score only; they are not probabilities.
+
 ## Important limitations
 
 - Neither camera cues nor ECG RR variability can establish whether a person is
@@ -139,8 +161,9 @@ change” or “no cues” does not mean someone is alert or safe to drive.
 - The ECG baseline is short and session-specific. Electrode placement,
   movement, signal quality, individual physiology, and the nominal sample-rate
   assumption can all change the result.
-- The camera and ECG indicators operate independently and may disagree. They
-  are prototypes for observation, not a combined sensor-fusion model.
+- The combined cue score is a simple weighted fusion, not a validated
+  sensor-fusion model. Camera alerts and the eye-closure alarm remain
+  independent from that score.
 - Do not use either feature to make driving or medical decisions, and do not
   attach electrodes while USB-connected hardware is connected to
   mains-powered equipment. Follow the AD8232 board and electrode safety

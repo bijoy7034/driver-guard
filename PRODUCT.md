@@ -32,33 +32,30 @@ uploaded to the backend or saved by the application. The monitor reports:
   measurement only and does not independently trigger an alarm.
 - Sustained eye closure, approximate head tilt, and sustained mouth opening as
   a possible-yawn cue. Mouth opening can also result from speech.
-- A session attention estimate and counters. The estimate uses visual rules
-  for 90% of its score and the drowsiness-model output for 10% when available;
-  it is not a validated measure of driver attention.
+- A combined 0–100 drowsiness cue score. It weights visual cues at 60%, ECG
+  RMSSD change from a session baseline at 25%, and the vision drowsiness-model
+  output at 15%. Missing signal groups are omitted and remaining weights are
+  rescaled. The score bands are heuristic labels, not probabilities or a
+  validated measure of drowsiness.
 
 Prolonged eye closure can turn the face-mesh display red and trigger a local
 repeating audio warning. If it continues, the alarm becomes louder and repeats
 more frequently. The warning stops when the eyes reopen or the face is lost.
 Thresholds are configurable through `VISION_*` environment variables.
 
-### Separate research model outputs
+### Research model outputs
 
-The page can also display two experimental model results, separate from the
-rule-based metrics:
-
-1. An ONNX drowsiness CNN score from local face crops. It is a raw model score,
-   not a probability or diagnosis.
-2. An optional self-attention autoencoder reconstruction-anomaly score. It
-   indicates image unusualness, not tiredness.
-
-The drowsiness CNN contributes 10% to the displayed session attention estimate
-when its score is available; visual rules contribute the remaining 90%. This
-blend is not a probability or validated drowsiness verdict. The autoencoder is
-not combined into the attention estimate or alert rules. The models were
-trained or evaluated with a small public webcam dataset and heuristic-generated
-labels; neither is validated for real-world driver-safety use. The larger
-autoencoder variant is selected by the application. Training and model details
-are in the [README](README.md).
+An ONNX drowsiness CNN runs on local face crops. Its raw 0–1 score is not shown
+separately, but contributes 15% to the combined cue score when available. An
+optional self-attention autoencoder may also run to calculate image
+reconstruction error, but that result is not shown or included in the score.
+The visual-cue group contributes 60%, and baseline-relative ECG RMSSD change
+contributes 25%; unavailable groups are omitted and the remaining weights are
+rescaled. The combined score is not a probability or validated drowsiness
+verdict. The models were trained or evaluated with a small public webcam
+dataset and heuristic-generated labels; neither is validated for real-world
+driver-safety use. The larger autoencoder variant is selected by the
+application. Training and model details are in the [README](README.md).
 
 ## Controlled observer evaluation
 

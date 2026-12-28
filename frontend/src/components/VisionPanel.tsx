@@ -17,6 +17,13 @@ import {
   type AlertEvent,
 } from "../services/account";
 import {
+  calculateEcgCueScore,
+  calculateVisualCueScore,
+  combineDrowsinessCueScores,
+  getDrowsinessCueLevel,
+} from "../services/drowsinessScore";
+import type { EcgAnalysis } from "../services/ecgAnalysis";
+import {
   calculatePerclos,
   EVALUATION_STORAGE_KEY,
   PERCLOS_WINDOW_MS,
@@ -47,7 +54,7 @@ type VisionReadings = {
   mouth_open_ratio: number | null;
   yawn_state: "possible" | "not_detected" | "unknown";
   tiredness_state: "possible" | "none" | "unknown";
-  attention_score: number | null;
+  visual_cue_score: number | null;
   message: string;
 };
 
@@ -94,7 +101,6 @@ const FACE_OVAL_INDICES = [
 ] as const;
 const SESSION_YAWN_PENALTY_POINTS = 5;
 const MODEL_INFERENCE_INTERVAL_MS = 3000;
-const MODEL_ATTENTION_WEIGHT = 0.1;
 const BLINK_MIN_DURATION_MS = 80;
 
 type EvaluationCapture = {
@@ -147,24 +153,6 @@ function describeCameraError(error: unknown): string {
 
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : "Unknown error";
-}
-
-function blendAttentionEstimate(
-  visualScore: number,
-  modelDrowsinessScore: number | null,
-): number {
-  if (modelDrowsinessScore === null) return visualScore;
-  const modelAttentionScore = 100 * (1 - modelDrowsinessScore);
-  return Math.max(
-    0,
-    Math.min(
-      100,
-      Math.round(
-        visualScore * (1 - MODEL_ATTENTION_WEIGHT) +
-          modelAttentionScore * MODEL_ATTENTION_WEIGHT,
-      ),
-    ),
-  );
 }
 
 function eyeAspectRatio(
@@ -231,7 +219,6 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
   const meshCanvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
-  const modelScoreRef = useRef<number | null>(null);
   const drowsyRef = useRef(false);
   const alarmStartedAtRef = useRef<number | null>(null);
   const sessionStartedAtRef = useRef<number | null>(null);
@@ -248,6 +235,14 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
   const [cameraActive, setCameraActive] = useState(false);
   const [alarmActive, setAlarmActive] = useState(false);
   const [result, setResult] = useState<VisionReadings | null>(null);
+  const [modelScore, setModelScore] = useState<number | null>(null);
+  const [ecgAnalysis, setEcgAnalysis] = useState<EcgAnalysis>({
+    heartRateBpm: null,
+    meanRrMs: null,
+    rmssdMs: null,
+    baselineRmssdMs: null,
+    status: "disconnected",
+  });
   const [metrics, setMetrics] = useState<VisionMetrics>(EMPTY_METRICS);
   const [alert, setAlert] = useState<VisionAlert | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -263,6 +258,20 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
   const [evaluationSessions, setEvaluationSessions] = useState<
     EvaluationSession[]
   >([]);
+  const combinedDrowsinessScore = combineDrowsinessCueScores({
+    visual: result?.visual_cue_score ?? null,
+    ecg: calculateEcgCueScore(ecgAnalysis),
+    visionModel: modelScore === null ? null : modelScore * 100,
+  });
+  const drowsinessCueLevel = getDrowsinessCueLevel(combinedDrowsinessScore);
+  const drowsinessCueLabel =
+    drowsinessCueLevel === "low"
+      ? "Low"
+      : drowsinessCueLevel === "elevated"
+        ? "Elevated"
+        : drowsinessCueLevel === "high"
+          ? "High"
+          : "Waiting";
 
   useEffect(() => {
     try {
@@ -437,7 +446,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
         new URL("../workers/tirednessModel.worker.ts", import.meta.url),
         { type: "module" },
       );
-      modelScoreRef.current = null;
+      setModelScore(null);
       modelWorker.onmessage = (
         event: MessageEvent<TirednessModelResponse>,
       ) => {
@@ -454,19 +463,19 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
         } else if (response.type === "result") {
           modelInferencePending = false;
           if (modelFaceCurrentlyVisible) {
-            modelScoreRef.current = response.score;
+            setModelScore(response.score);
           }
         } else {
           modelWorkerReady = false;
           modelInferencePending = false;
-          modelScoreRef.current = null;
+          setModelScore(null);
           console.error("The local vision model failed:", response.message);
         }
       };
       modelWorker.onerror = (workerError) => {
         modelWorkerReady = false;
         modelInferencePending = false;
-        modelScoreRef.current = null;
+        setModelScore(null);
         console.error(
           "The local vision model worker failed:",
           workerError.message,
@@ -547,7 +556,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
           modelInferencePending = false;
           modelWorkerReady = false;
           if (active) {
-            modelScoreRef.current = null;
+            setModelScore(null);
             console.error(
               "The local vision model could not capture a face image:",
               describeError(captureError),
@@ -629,7 +638,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
                 yawnSince = null;
                 yawnAlertSent = false;
                 modelFaceCurrentlyVisible = false;
-                modelScoreRef.current = null;
+                setModelScore(null);
                 alarmStartedAtRef.current = null;
                 setAlarmActive(false);
                 drowsyRef.current = false;
@@ -643,7 +652,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
                     mouth_open_ratio: null,
                     yawn_state: "unknown",
                     tiredness_state: "unknown",
-                    attention_score: null,
+                    visual_cue_score: null,
                     message: "No face detected. Check camera position and lighting.",
                   });
                   setMetrics({
@@ -832,7 +841,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
                   );
                   const sessionYawnPenalty =
                     yawnCountRef.current * SESSION_YAWN_PENALTY_POINTS;
-                  const visualAttentionScore = Math.max(
+                  const visualRulesScore = Math.max(
                     0,
                     Math.round(
                       100 -
@@ -841,6 +850,10 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
                         yawnPenalty -
                         sessionYawnPenalty,
                     ),
+                  );
+                  const perclosPercent = calculatePerclos(
+                    eyeSamples,
+                    timestamp,
                   );
                   setResult({
                     face_state: "detected",
@@ -851,9 +864,9 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
                     yawn_state: yawnAlertSent ? "possible" : "not_detected",
                     tiredness_state:
                       alertCountRef.current > 0 ? "possible" : "none",
-                    attention_score: blendAttentionEstimate(
-                      visualAttentionScore,
-                      modelScoreRef.current,
+                    visual_cue_score: calculateVisualCueScore(
+                      visualRulesScore,
+                      perclosPercent,
                     ),
                     message: "Face detected. Measurements are estimates.",
                   });
@@ -870,7 +883,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
                         1000
                       ).toFixed(1),
                     ),
-                    perclos_percent: calculatePerclos(eyeSamples, timestamp),
+                    perclos_percent: perclosPercent,
                     yawn_count: yawnCountRef.current,
                     head_tilt_alerts: tiltAlertCountRef.current,
                     alert_count: alertCountRef.current,
@@ -949,7 +962,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
     setResult(null);
     setAlert(null);
     setEventNotice(null);
-    modelScoreRef.current = null;
+    setModelScore(null);
     visionConfigRef.current = null;
     evaluationCaptureRef.current = null;
     evaluationConditionsRef.current = null;
@@ -999,7 +1012,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
     setMetrics(EMPTY_METRICS);
     setAlert(null);
     setEventNotice(null);
-    modelScoreRef.current = null;
+    setModelScore(null);
     setAlarmActive(false);
     alarmStartedAtRef.current = null;
     setMeshError(null);
@@ -1034,8 +1047,8 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
         alerts run locally in your browser; camera frames are not uploaded or
         saved. Prolonged eye closure starts a repeating alarm that becomes
         louder and faster after five seconds, then stops when eyes reopen or
-        face tracking is lost. These indicators are approximate and do not
-        determine driving readiness.
+        face tracking is lost. The combined cue score is a heuristic index, not
+        a probability or measure of driving readiness.
       </p>
 
       <div className="vision-layout">
@@ -1060,25 +1073,14 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
         </div>
 
         <div className="vision-readings">
-          <div
-            className={`attention-reading ${
-              result?.attention_score === null ||
-              result?.attention_score === undefined
-                ? "unavailable"
-                : result.attention_score < 60
-                  ? "low"
-                  : result.attention_score < 80
-                    ? "caution"
-                    : "high"
-            }`}
-          >
+          <div className={`drowsiness-score-reading ${drowsinessCueLevel}`}>
             <span>
-              <strong>Attention estimate</strong>
+              <strong>Combined drowsiness cue score</strong>
             </span>
             <strong>
-              {result?.attention_score == null
+              {combinedDrowsinessScore === null
                 ? "—"
-                : `${result.attention_score} / 100`}
+                : `${combinedDrowsinessScore} / 100 · ${drowsinessCueLabel}`}
             </strong>
           </div>
           <div
@@ -1228,7 +1230,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
         </div>
       </div>
 
-      <EcgPanel compact />
+      <EcgPanel compact onAnalysisChange={setEcgAnalysis} />
 
       <div className="vision-metrics" aria-label="Live session metrics">
         <div className="vision-metric">

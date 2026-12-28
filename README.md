@@ -11,7 +11,7 @@ sign-in gate, recent-activity dashboard and dedicated health profile, alert
 history, and settings pages. The FastAPI API stores accounts, optional health
 profiles, and alerts in MongoDB, and provides privacy controls for exporting
 or deleting stored account data. Camera face-mesh, eye-closure, sustained
-head-tilt, possible-yawn analysis, a blended attention estimate, and
+head-tilt, possible-yawn analysis, a combined drowsiness cue score, and
 visual/audio warnings run locally in the browser; camera frames are not
 uploaded or saved.
 The "possible tiredness signals" state reflects sustained visual cues, not a
@@ -22,8 +22,9 @@ cannot guarantee that a driver is safe to drive or control vehicle functions.
 An Arduino Uno/MAX30102 IoT prototype provides device pairing and heart-rate
 telemetry; it remains hardware-unvalidated. A separate Arduino Uno + AD8232
 prototype can stream raw samples locally to the ECG graph page or Arduino
-IDE Serial Plotter; this path has not been hardware-tested and does not upload
-or interpret readings. The planned IoT contract is documented in
+IDE Serial Plotter; Local vision can also analyze RR intervals locally. This
+path has not been hardware-tested and does not upload ECG readings. The
+planned IoT contract is documented in
 [`docs/iot-integration.md`](docs/iot-integration.md).
 
 ## Requirements
@@ -147,18 +148,22 @@ the API, and repeat the same controlled conditions. Each session records the
 thresholds it used so results from different settings can be compared.
 Email alerts go only to the verified account email and are sent only when the
 user enables them and a personal or app-wide SMTP sender is configured. The
-live attention estimate uses visual rules for 90% of its score and the
-drowsiness-model output for 10% when available. It is not a validated measure
-of driver attention.
+combined drowsiness cue score weights visual cues at 60%, baseline-relative
+ECG RMSSD change at 25%, and the vision drowsiness-model output at 15%.
+Unavailable signal groups are omitted and the remaining weights are rescaled.
+Its Low/Elevated/High bands are heuristic labels, not probabilities or a
+validated drowsiness measure.
 
 Local vision also has an optional **ECG RR-interval trend** section for the
 Arduino Uno + AD8232 serial prototype. Connect the board from that section to
 view approximate heart rate, mean RR interval, and RMSSD. It collects a
 30-second personal baseline and compares it with a rolling 30-second window;
 a decrease in RMSSD of at least 25% and 10 ms, persisting through a 10-second
-confirmation, is labeled only as a possible drowsiness-like change. This beat
-detection is experimental and unvalidated, may misidentify beats, and must
-not be used to assess drowsiness, health, or driving safety. The ECG stream is
+confirmation, is labeled only as a possible drowsiness-like change. Baseline-
+relative RMSSD change contributes to the combined cue score when the comparison
+is ready; heart rate and mean RR are not scored. This beat detection is
+experimental and unvalidated, may misidentify beats, and must not be used as a
+standalone drowsiness, health, or driving-safety assessment. The ECG stream is
 processed locally and is not saved or sent to the API.
 
 For a simple and detailed walkthrough of both the camera cues and ECG RR
@@ -166,27 +171,26 @@ indicator, see [the drowsiness detection guide](docs/drowsiness-detection.md).
 
 The local vision page also runs the MIT-licensed
 [notgoodkeeper drowsiness CNN](https://huggingface.co/notgoodkeeper/cnn-based-drowsiness-detection)
-in a browser worker and displays its raw 0–1 score. The model and runtime assets
-are downloaded during setup; camera frames remain in the browser and are never
-sent to the model host. This research model was trained on 2,376 webcam images
-with heuristic-generated labels and is not safety-validated. Its original
+in a browser worker. Its raw 0–1 score is not displayed separately; when
+available, it contributes 15% to the combined cue score. The model and runtime
+assets are downloaded during setup; camera frames remain in the browser and are
+never sent to the model host. This research model was trained on 2,376 webcam
+images with heuristic-generated labels and is not safety-validated. Its original
 background-segmentation pipeline is approximated by a tracked-face crop and
-mask, so its score is experimental, not a probability or diagnosis. It does
-contribute 10% to the displayed session attention estimate when available;
-the visual-rule estimate contributes the remaining 90%. The model does not
-change visual alert rules, trigger or silence alarms, or control vehicle
-functions. See the [dataset card](https://huggingface.co/datasets/notgoodkeeper/cnn-based-drowsiness-detection-data)
+mask, so its score is experimental, not a probability or diagnosis. When
+available, the normalized drowsiness output contributes 15% to the combined
+cue score. The model does not change visual alert rules, trigger or silence
+alarms, or control vehicle functions. See the [dataset card](https://huggingface.co/datasets/notgoodkeeper/cnn-based-drowsiness-detection-data)
 for its labeling and collection details.
 
 ### Optional self-attention image autoencoder
 
-The local vision page can also show a separate image-anomaly result from a
-self-attention autoencoder. It learns to reconstruct class-0 (“alert”)
-examples from the same public MIT dataset, then compares live reconstruction
-error with the 95th-percentile validation error. This measures visual
-unusualness only; it is not a tiredness classification, probability, or
-driving-safety signal. The dataset contains only 2,376 webcam images with
-heuristic-generated labels, so this is a research experiment.
+The local vision worker can also run a self-attention autoencoder. It learns to
+reconstruct class-0 (“alert”) examples from the same public MIT dataset, then
+compares live reconstruction error with the 95th-percentile validation error.
+This measures visual unusualness only; it is not a tiredness classification,
+probability, or driving-safety signal. The dataset contains only 2,376 webcam
+images with heuristic-generated labels, so this is a research experiment.
 On the held-out heuristic labels, the wider model flagged 24.0% of
 nonzero-class images and 6.3% of class-0 images. These are dataset-specific
 experimental results, not real-world tiredness or safety metrics.
@@ -204,8 +208,8 @@ python3.11 -m venv .venv-training
 The training command creates ignored ONNX weights and calibration settings in
 `frontend/public/models/`. The app uses the wider model variant. The webcam
 image and autoencoder inference remain local in the browser; this public
-dataset is used only during optional training. Neither the autoencoder nor its
-anomaly score changes alerts, beeping, or the attention estimate.
+dataset is used only during optional training. The autoencoder's anomaly score
+does not contribute to the combined cue score or affect alerts and alarms.
 
 To train the compact baseline instead, run:
 

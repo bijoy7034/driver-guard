@@ -26,6 +26,11 @@ const PLOT_HEIGHT = 300;
 const SAMPLE_REFRESH_MS = 250;
 const ANALYSIS_REFRESH_MS = 1000;
 
+type EcgPanelProps = {
+  compact?: boolean;
+  onAnalysisChange?: (analysis: EcgAnalysis) => void;
+};
+
 function parseSerialLine(line: string): Omit<EcgSample, "index"> | null {
   const ecgMatch = line.match(/\bECG\s*:\s*(\d+)/i);
   if (!ecgMatch) return null;
@@ -40,7 +45,10 @@ function parseSerialLine(line: string): Omit<EcgSample, "index"> | null {
   };
 }
 
-function EcgPanel({ compact = false }: { compact?: boolean }) {
+function EcgPanel({
+  compact = false,
+  onAnalysisChange,
+}: EcgPanelProps) {
   const [connection, setConnection] =
     useState<ConnectionState>("disconnected");
   const [samples, setSamples] = useState<EcgSample[]>([]);
@@ -60,6 +68,10 @@ function EcgPanel({ compact = false }: { compact?: boolean }) {
   const connectionStartIndexRef = useRef(0);
   const baselineRmssdRef = useRef<number | null>(null);
   const possibleChangeSecondsRef = useRef(0);
+
+  useEffect(() => {
+    if (compact) onAnalysisChange?.(analysis);
+  }, [analysis, compact, onAnalysisChange]);
 
   useEffect(() => {
     let lastAnalysisAt = 0;
