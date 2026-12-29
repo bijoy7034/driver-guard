@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Download,
   LogIn,
@@ -302,6 +302,7 @@ function AccountPanel({
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(authError);
+  const verificationRequestRef = useRef<Promise<string> | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -316,8 +317,11 @@ function AccountPanel({
           "",
           `${url.pathname}${url.search}${url.hash}`,
         );
+        verificationRequestRef.current ??= verifyEmail(verificationToken);
+      }
+      if (verificationRequestRef.current) {
         try {
-          const verificationMessage = await verifyEmail(verificationToken);
+          const verificationMessage = await verificationRequestRef.current;
           if (active) setMessage(verificationMessage);
         } catch (verificationError) {
           if (active) setError(errorMessage(verificationError));
