@@ -166,6 +166,7 @@ def test_verified_account_can_enable_alerts_with_personal_smtp() -> None:
         "display_name": "Driver",
         "email_verified": True,
         "email_alerts_enabled": False,
+        "trusted_contacts": ["friend@example.com"],
         "smtp_settings_encrypted": encrypt_smtp_config(
             smtp_config(),
             settings,

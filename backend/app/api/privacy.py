@@ -81,6 +81,12 @@ def export_account_data(
             "display_name": account["display_name"],
             "email_verified": account["email_verified"],
             "email_alerts_enabled": account["email_alerts_enabled"],
+            "trusted_contacts": account.get("trusted_contacts", []),
+            "email_alert_threshold": account.get("email_alert_threshold", 1),
+            "share_location_in_alerts": account.get(
+                "share_location_in_alerts",
+                False,
+            ),
             "consent": account["consent"],
             "created_at": account["created_at"],
         },
@@ -128,6 +134,7 @@ def delete_account(
         database["iot_heart_rate"].delete_many({"user_id": user_id})
         database["iot_devices"].delete_many({"user_id": user_id})
         database["sessions"].delete_many({"user_id": user_id})
+        database["notification_sessions"].delete_many({"user_id": user_id})
         database["users"].delete_one({"_id": ObjectId(user_id)})
     except PyMongoError as error:
         raise HTTPException(

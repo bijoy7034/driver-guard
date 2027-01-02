@@ -6,6 +6,11 @@ export type VisionAlert = {
     | "SUSTAINED_YAWNING";
   message: string;
   occurred_at: string;
+  monitoring_session_id?: string;
+  location?: {
+    latitude: number;
+    longitude: number;
+  };
 };
 
 export type VisionConfig = {

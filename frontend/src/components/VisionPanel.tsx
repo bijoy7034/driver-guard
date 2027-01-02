@@ -39,6 +39,10 @@ import {
 type VisionPanelProps = {
   onClose: () => void;
   onAlertSaved: (event: AlertEvent) => void;
+  emailAlertsEnabled: boolean;
+  emailAlertThreshold: number;
+  trustedContactCount: number;
+  shareLocationInAlerts: boolean;
 };
 
 type FacePoint = {
@@ -155,6 +159,32 @@ function describeError(error: unknown): string {
   return error instanceof Error ? error.message : "Unknown error";
 }
 
+function getCurrentLocation(): Promise<{ latitude: number; longitude: number }> {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) {
+      reject(new Error("This browser does not support location sharing."));
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (position) =>
+        resolve({
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+        }),
+      (locationError) => {
+        const message =
+          locationError.code === 1
+            ? "Browser location permission was denied."
+            : locationError.code === 3
+              ? "Location could not be determined in time."
+              : "Current location is unavailable.";
+        reject(new Error(message));
+      },
+      { enableHighAccuracy: false, maximumAge: 0, timeout: 5000 },
+    );
+  });
+}
+
 function eyeAspectRatio(
   landmarks: FacePoint[],
   indices: readonly [number, number, number, number, number, number],
@@ -214,7 +244,14 @@ function playAlarmPulse(context: AudioContext, escalated: boolean): void {
   oscillator.stop(startAt + duration + 0.02);
 }
 
-function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
+function VisionPanel({
+  onClose,
+  onAlertSaved,
+  emailAlertsEnabled,
+  emailAlertThreshold,
+  trustedContactCount,
+  shareLocationInAlerts,
+}: VisionPanelProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const meshCanvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -222,6 +259,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
   const drowsyRef = useRef(false);
   const alarmStartedAtRef = useRef<number | null>(null);
   const sessionStartedAtRef = useRef<number | null>(null);
+  const monitoringSessionIdRef = useRef<string | null>(null);
   const blinkCountRef = useRef(0);
   const blinkDurationTotalMsRef = useRef(0);
   const eyeClosureTotalMsRef = useRef(0);
@@ -776,6 +814,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
 
                 for (const nextAlert of nextAlerts) {
                   alertCountRef.current += 1;
+                  const sessionAlertCount = alertCountRef.current;
                   const evaluationCapture = evaluationCaptureRef.current;
                   if (evaluationCapture) {
                     evaluationCapture.detections.push({
@@ -784,29 +823,60 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
                     });
                   }
                   setAlert(nextAlert);
-                  void saveAlertEvent(nextAlert)
-                    .then((savedEvent) => {
-                      if (!savedEvent) {
-                        setEventNotice("Sign in to save alerts to your history.");
-                        return;
+                  const alertForSession: VisionAlert = {
+                    ...nextAlert,
+                    monitoring_session_id:
+                      monitoringSessionIdRef.current ?? crypto.randomUUID(),
+                  };
+                  const shouldShareLocation =
+                    emailAlertsEnabled &&
+                    trustedContactCount > 0 &&
+                    shareLocationInAlerts &&
+                    sessionAlertCount === emailAlertThreshold;
+                  void (async () => {
+                    let locationError: string | null = null;
+                    if (shouldShareLocation) {
+                      try {
+                        alertForSession.location = await getCurrentLocation();
+                      } catch (error) {
+                        locationError = describeError(error);
                       }
-                      onAlertSaved(savedEvent);
-                      if (savedEvent.email_delivery === "failed") {
-                        setEventNotice(
-                          savedEvent.email_error ??
-                            "Alert saved, but email delivery failed.",
-                        );
-                      } else if (savedEvent.email_delivery === "sent") {
-                        setEventNotice("Alert saved and sent to your verified email.");
-                      } else {
-                        setEventNotice("Alert saved to your history.");
-                      }
-                    })
-                    .catch((saveError: unknown) => {
+                    }
+                    const savedEvent = await saveAlertEvent(alertForSession);
+                    if (!savedEvent) {
+                      setEventNotice("Sign in to save alerts to your history.");
+                      return;
+                    }
+                    onAlertSaved(savedEvent);
+                    if (savedEvent.email_delivery === "failed") {
                       setEventNotice(
-                        `Local alert is active, but history could not be saved: ${describeError(saveError)}`,
+                        savedEvent.email_error ??
+                          "Alert saved, but email delivery failed.",
                       );
-                    });
+                    } else if (savedEvent.email_delivery === "sent") {
+                      setEventNotice(
+                        locationError
+                          ? `Alert sent to trusted contacts without location: ${locationError}`
+                          : alertForSession.location
+                            ? "Alert sent to trusted contacts with your current location."
+                            : "Alert sent to trusted contacts.",
+                      );
+                    } else if (
+                      emailAlertsEnabled &&
+                      trustedContactCount > 0 &&
+                      sessionAlertCount < emailAlertThreshold
+                    ) {
+                      setEventNotice(
+                        `Alert saved. Trusted contacts will be emailed after ${emailAlertThreshold} alerts in this monitoring session.`,
+                      );
+                    } else {
+                      setEventNotice("Alert saved to your history.");
+                    }
+                  })().catch((saveError: unknown) => {
+                    setEventNotice(
+                      `Alert detected, but server processing failed: ${describeError(saveError)}`,
+                    );
+                  });
                 }
                 if (timestamp - lastUiUpdateAt >= 100) {
                   lastUiUpdateAt = timestamp;
@@ -971,6 +1041,7 @@ function VisionPanel({ onClose, onAlertSaved }: VisionPanelProps) {
     alarmStartedAtRef.current = null;
     drowsyRef.current = false;
     sessionStartedAtRef.current = Date.now();
+    monitoringSessionIdRef.current = crypto.randomUUID();
     blinkCountRef.current = 0;
     blinkDurationTotalMsRef.current = 0;
     eyeClosureTotalMsRef.current = 0;

@@ -87,6 +87,24 @@ class EmailPreferenceRequest(BaseModel):
     enabled: bool
 
 
+class AlertSettingsUpdate(BaseModel):
+    trusted_contacts: list[str] = Field(default_factory=list, max_length=10)
+    email_alert_threshold: int = Field(default=1, ge=1, le=100)
+    share_location_in_alerts: bool = False
+
+    @field_validator("trusted_contacts")
+    @classmethod
+    def normalize_trusted_contacts(cls, values: list[str]) -> list[str]:
+        normalized: list[str] = []
+        for value in values:
+            email = value.strip().lower()
+            if not EMAIL_PATTERN.fullmatch(email):
+                raise ValueError("Enter valid email addresses for trusted contacts")
+            if email not in normalized:
+                normalized.append(email)
+        return normalized
+
+
 class SMTPSettingsRequest(BaseModel):
     host: str = Field(min_length=1, max_length=253)
     port: int = Field(ge=1, le=65535)
@@ -155,6 +173,9 @@ class AccountSummary(BaseModel):
     display_name: str
     email_verified: bool
     email_alerts_enabled: bool
+    trusted_contacts: list[str]
+    email_alert_threshold: int
+    share_location_in_alerts: bool
     smtp_configured: bool
     consent_accepted_at: datetime
 
@@ -183,6 +204,9 @@ def account_summary(account: dict[str, Any], settings: Settings) -> AccountSumma
         display_name=account["display_name"],
         email_verified=account["email_verified"],
         email_alerts_enabled=account["email_alerts_enabled"],
+        trusted_contacts=account.get("trusted_contacts", []),
+        email_alert_threshold=account.get("email_alert_threshold", 1),
+        share_location_in_alerts=account.get("share_location_in_alerts", False),
         smtp_configured=(
             isinstance(account.get("smtp_settings_encrypted"), str)
             or settings.smtp_configured
@@ -215,6 +239,9 @@ def register(
         "display_name": body.display_name,
         "email_verified": False,
         "email_alerts_enabled": False,
+        "trusted_contacts": [],
+        "email_alert_threshold": 1,
+        "share_location_in_alerts": False,
         "verification_token_hash": hash_secret(verification_token),
         "verification_expires_at": now + VERIFICATION_LIFETIME,
         "consent": {
@@ -415,6 +442,16 @@ def update_email_preference(
             status_code=status.HTTP_409_CONFLICT,
             detail="Verify your email address before enabling email alerts",
         )
+    trusted_contacts = [
+        email
+        for email in account.get("trusted_contacts", [])
+        if email.lower() != account["email"].lower()
+    ]
+    if body.enabled and not trusted_contacts:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Add at least one trusted contact before enabling email alerts",
+        )
     if body.enabled:
         try:
             smtp_config = smtp_config_for_account(account, settings)
@@ -440,6 +477,37 @@ def update_email_preference(
             detail="Account storage is unavailable",
         ) from error
     account["email_alerts_enabled"] = body.enabled
+    return account_summary(account, settings)
+
+
+@router.put("/alert-settings", response_model=AccountSummary)
+def update_alert_settings(
+    body: AlertSettingsUpdate,
+    account: CurrentAccount,
+    database: MongoDatabase,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> AccountSummary:
+    if account["email"].lower() in body.trusted_contacts:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Trusted contacts must not include your own account email",
+        )
+    values = body.model_dump()
+    if account.get("email_alerts_enabled") and (
+        not account.get("trusted_contacts") or not values["trusted_contacts"]
+    ):
+        values["email_alerts_enabled"] = False
+    try:
+        database["users"].update_one(
+            {"_id": account["_id"]},
+            {"$set": values},
+        )
+    except PyMongoError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Alert settings could not be saved",
+        ) from error
+    account.update(values)
     return account_summary(account, settings)
 
 

@@ -109,6 +109,14 @@ def _ensure_indexes(database: Any) -> None:
             unique=True,
         )
         database["events"].create_index([("user_id", 1), ("occurred_at", -1)])
+        database["notification_sessions"].create_index(
+            [("user_id", 1), ("monitoring_session_id", 1)],
+            unique=True,
+        )
+        database["notification_sessions"].create_index(
+            "expires_at",
+            expireAfterSeconds=0,
+        )
         database["iot_devices"].create_index("credential_hash", unique=True)
         database["iot_devices"].create_index(
             [("user_id", 1), ("device_id", 1)],

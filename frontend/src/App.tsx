@@ -83,6 +83,7 @@ function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [authentication, setAuthentication] =
     useState<AuthenticationState>("checking");
+  const [currentAccount, setCurrentAccount] = useState<AccountSummary | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -106,8 +107,11 @@ function App() {
     }
 
     void fetchCurrentAccount(token)
-      .then(() => {
-        if (active) setAuthentication("signed_in");
+      .then((account) => {
+        if (active) {
+          setCurrentAccount(account);
+          setAuthentication("signed_in");
+        }
       })
       .catch((error: unknown) => {
         if (!active) return;
@@ -130,7 +134,8 @@ function App() {
     return () => window.removeEventListener("hashchange", syncPage);
   }, []);
 
-  function handleAuthenticated(_account: AccountSummary) {
+  function handleAuthenticated(account: AccountSummary) {
+    setCurrentAccount(account);
     setAuthError(null);
     setAuthentication("signed_in");
     setPage("overview");
@@ -138,6 +143,7 @@ function App() {
   }
 
   function handleSignedOut() {
+    setCurrentAccount(null);
     setAuthentication("signed_out");
     setPage("overview");
     window.location.hash = "signin";
@@ -259,6 +265,12 @@ function App() {
             window.location.hash = "overview";
           }}
           onAlertSaved={setNewAlert}
+          emailAlertsEnabled={currentAccount?.email_alerts_enabled ?? false}
+          emailAlertThreshold={currentAccount?.email_alert_threshold ?? 1}
+          trustedContactCount={currentAccount?.trusted_contacts.length ?? 0}
+          shareLocationInAlerts={
+            currentAccount?.share_location_in_alerts ?? false
+          }
         />
       )}
 
@@ -268,6 +280,7 @@ function App() {
         <AccountPanel
           page={page}
           newAlert={newAlert}
+          onAccountUpdated={setCurrentAccount}
           onAuthenticated={handleAuthenticated}
           onSignedOut={handleSignedOut}
         />

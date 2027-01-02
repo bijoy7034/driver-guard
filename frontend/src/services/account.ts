@@ -6,6 +6,9 @@ export type AccountSummary = {
   display_name: string;
   email_verified: boolean;
   email_alerts_enabled: boolean;
+  trusted_contacts: string[];
+  email_alert_threshold: number;
+  share_location_in_alerts: boolean;
   smtp_configured: boolean;
   consent_accepted_at: string;
 };
@@ -76,6 +79,10 @@ function parseAccount(value: unknown): AccountSummary {
     typeof value.display_name !== "string" ||
     typeof value.email_verified !== "boolean" ||
     typeof value.email_alerts_enabled !== "boolean" ||
+    !Array.isArray(value.trusted_contacts) ||
+    !value.trusted_contacts.every((item) => typeof item === "string") ||
+    typeof value.email_alert_threshold !== "number" ||
+    typeof value.share_location_in_alerts !== "boolean" ||
     typeof value.smtp_configured !== "boolean" ||
     typeof value.consent_accepted_at !== "string"
   ) {
@@ -266,6 +273,26 @@ export async function setEmailAlerts(
       {
         method: "PATCH",
         body: JSON.stringify({ enabled }),
+      },
+      token,
+    ),
+  );
+}
+
+export async function saveAlertSettings(
+  token: string,
+  settings: {
+    trusted_contacts: string[];
+    email_alert_threshold: number;
+    share_location_in_alerts: boolean;
+  },
+): Promise<AccountSummary> {
+  return parseAccount(
+    await request(
+      "/api/v1/auth/alert-settings",
+      {
+        method: "PUT",
+        body: JSON.stringify(settings),
       },
       token,
     ),

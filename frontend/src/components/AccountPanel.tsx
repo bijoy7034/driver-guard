@@ -24,6 +24,7 @@ import {
   logoutAccount,
   registerAccount,
   resendVerification,
+  saveAlertSettings,
   saveSMTPSettings,
   saveHealthProfile,
   setEmailAlerts,
@@ -44,6 +45,7 @@ type AccountPanelProps = {
   newAlert: AlertEvent | null;
   authError?: string | null;
   onAuthenticated: (account: AccountSummary) => void;
+  onAccountUpdated?: (account: AccountSummary) => void;
   onSignedOut: () => void;
 };
 
@@ -285,6 +287,7 @@ function AccountPanel({
   newAlert,
   authError = null,
   onAuthenticated,
+  onAccountUpdated,
   onSignedOut,
 }: AccountPanelProps) {
   const [account, setAccount] = useState<AccountSummary | null>(null);
@@ -298,6 +301,9 @@ function AccountPanel({
   const [deletePassword, setDeletePassword] = useState("");
   const [smtpForm, setSmtpForm] = useState<SMTPSettingsInput>(EMPTY_SMTP_FORM);
   const [smtpPersonalConfigured, setSmtpPersonalConfigured] = useState(false);
+  const [trustedContactsText, setTrustedContactsText] = useState("");
+  const [emailAlertThreshold, setEmailAlertThreshold] = useState("1");
+  const [shareLocationInAlerts, setShareLocationInAlerts] = useState(false);
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -346,6 +352,9 @@ function AccountPanel({
       }
       if (!active) return;
       setAccount(currentAccount);
+      setTrustedContactsText(currentAccount.trusted_contacts.join("\n"));
+      setEmailAlertThreshold(String(currentAccount.email_alert_threshold));
+      setShareLocationInAlerts(currentAccount.share_location_in_alerts);
       try {
         const [savedProfile, savedEvents] = await Promise.all([
           fetchHealthProfile(token),
@@ -473,10 +482,41 @@ function AccountPanel({
     setError(null);
     setMessage(null);
     try {
-      setAccount(await setEmailAlerts(token, enabled));
+      const updatedAccount = await setEmailAlerts(token, enabled);
+      setAccount(updatedAccount);
+      onAccountUpdated?.(updatedAccount);
       setMessage(enabled ? "Email alerts enabled." : "Email alerts disabled.");
     } catch (preferenceError) {
       setError(errorMessage(preferenceError));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function submitAlertSettings(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const token = getSessionToken();
+    if (!token) return;
+    setPending(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const updatedAccount = await saveAlertSettings(token, {
+        trusted_contacts: trustedContactsText
+          .split(/[\n,;]+/)
+          .map((emailAddress) => emailAddress.trim())
+          .filter(Boolean),
+        email_alert_threshold: Number(emailAlertThreshold),
+        share_location_in_alerts: shareLocationInAlerts,
+      });
+      setAccount(updatedAccount);
+      setTrustedContactsText(updatedAccount.trusted_contacts.join("\n"));
+      setEmailAlertThreshold(String(updatedAccount.email_alert_threshold));
+      setShareLocationInAlerts(updatedAccount.share_location_in_alerts);
+      onAccountUpdated?.(updatedAccount);
+      setMessage("Trusted contacts and alert preferences saved.");
+    } catch (settingsError) {
+      setError(errorMessage(settingsError));
     } finally {
       setPending(false);
     }
@@ -947,8 +987,60 @@ function AccountPanel({
             <p className="muted-note">
               Credentials are encrypted using the server’s APP_SECRET_KEY.
               Set a unique key before saving SMTP settings. After verification
-              and opt-in, alerts go to your account email.
+              and opt-in, drowsiness alerts go only to your trusted contacts.
             </p>
+          </section>
+
+          <section className="account-subsection">
+            <h3>Trusted contacts and alert rules</h3>
+            <p>
+              Drowsiness alert emails go to these contacts only, not to your
+              account email. Add one email address per line. Ask contacts for
+              permission before adding them.
+            </p>
+            <form className="alert-settings-form" onSubmit={(event) => void submitAlertSettings(event)}>
+              <label>
+                Trusted contact email addresses
+                <textarea
+                  rows={4}
+                  maxLength={2540}
+                  placeholder={"friend@example.com\nfamily@example.com"}
+                  value={trustedContactsText}
+                  onChange={(event) => setTrustedContactsText(event.target.value)}
+                />
+                <small>Up to 10 addresses. Your own account email cannot be added.</small>
+              </label>
+              <label>
+                Send an email after this many detected alerts in one monitoring session
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  required
+                  value={emailAlertThreshold}
+                  onChange={(event) => setEmailAlertThreshold(event.target.value)}
+                />
+                <small>
+                  For example, 3 sends one email when the third alert is detected.
+                  The count resets when monitoring restarts.
+                </small>
+              </label>
+              <label className="toggle-label">
+                <input
+                  type="checkbox"
+                  checked={shareLocationInAlerts}
+                  onChange={(event) => setShareLocationInAlerts(event.target.checked)}
+                />
+                <span>
+                  Share my current location in contact alert emails. Location is
+                  requested only at the email threshold, requires browser permission,
+                  and is not saved to alert history.
+                </span>
+              </label>
+              <button className="secondary-button" type="submit" disabled={pending}>
+                <Save size={15} /> Save contact settings
+              </button>
+            </form>
           </section>
 
           <section className="account-subsection">
@@ -957,13 +1049,21 @@ function AccountPanel({
               <input
                 type="checkbox"
                 checked={account.email_alerts_enabled}
-                disabled={pending || !account.email_verified || !account.smtp_configured}
+                disabled={
+                  pending ||
+                  !account.email_verified ||
+                  !account.smtp_configured ||
+                  account.trusted_contacts.length === 0
+                }
                 onChange={(event) => void updateNotifications(event.target.checked)}
               />
-              <span>Send monitoring alerts to my verified account email only.</span>
+              <span>Send monitoring alerts to my trusted contacts, not to me.</span>
             </label>
+            {account.trusted_contacts.length === 0 && (
+              <p className="muted-note">Add at least one trusted contact above to enable alert emails.</p>
+            )}
             {!account.smtp_configured && (
-              <p className="muted-note">Configure a personal sender above before enabling verification and alert email.</p>
+              <p className="muted-note">Configure a personal sender above before enabling alert emails.</p>
             )}
           </section>
 

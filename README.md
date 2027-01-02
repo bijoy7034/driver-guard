@@ -146,8 +146,18 @@ records as JSON to review or analyze them elsewhere.
 To compare thresholds, change the relevant `VISION_*` values in `.env`, restart
 the API, and repeat the same controlled conditions. Each session records the
 thresholds it used so results from different settings can be compared.
-Email alerts go only to the verified account email and are sent only when the
-user enables them and a personal or app-wide SMTP sender is configured. The
+In **Settings**, users can save up to 10 trusted-contact email addresses,
+enable alert emails, and set the number of detected alerts required before
+contacts receive a message. The count resets when a Local Vision monitoring
+session restarts; only one email per contact is sent when the threshold is
+reached. Alert messages are HTML with a plain-text alternative and go to
+trusted contacts, never to the account owner's address. Email requires a
+verified account and a personal or app-wide SMTP sender. Location sharing is
+off by default; when enabled, the browser requests location permission only at
+the alert threshold. Coordinates are included as a map link only in those
+emails and are not saved to alert history.
+
+The
 combined drowsiness cue score weights visual cues at 60%, baseline-relative
 ECG RMSSD change at 25%, and the vision drowsiness-model output at 15%.
 Unavailable signal groups are omitted and the remaining weights are rescaled.
